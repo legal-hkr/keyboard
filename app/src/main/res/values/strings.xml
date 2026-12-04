@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Keyboard</string>
+    <string name="content_description_back">Back</string>
+    <string name="title_settings">Settings</string>
+    <string name="title_settings_about">About</string>
+    <string name="label_version_value">Version %s</string>
+    <string name="button_cancel">Cancel</string>
+    <string name="msg_about_privacy">The app has no Internet access. What you type never leaves the phone. Learned words and clipboard history are stored only on the phone.</string>
+    <string name="label_licenses">Open-source licenses</string>
+    <string name="desc_licenses">Open-source components used in the app</string>
+    <string name="label_apache_license">Apache License 2.0</string>
+    <string name="label_bsd_license">BSD 3-Clause License</string>
+    <string name="button_close">Close</string>
+    <string name="title_settings_group_app">App</string>
+    <string name="title_settings_group_data">Data</string>
+    <string name="title_settings_language">Language</string>
+    <string name="language_system_default">System default</string>
+    <string name="language_name_en" translatable="false">English</string>
+    <string name="language_name_pl" translatable="false">Polski</string>
+    <string name="title_settings_reset">Reset</string>
+    <string name="desc_settings_reset_row">Restore default settings</string>
+    <string name="desc_settings_reset">Every setting returns to its default and the app follows the system language.</string>
+    <string name="button_restore_defaults">Restore defaults</string>
+    <string name="title_confirm_restore_defaults">Restore defaults?</string>
+    <string name="msg_confirm_restore_defaults">Every setting will return to its default, and the app will follow the system language.</string>
+    <string name="button_restore">Restore</string>
+    <string name="msg_defaults_restored">Default settings restored</string>
+    <string name="title_about_license">License</string>
+    <string name="label_about_license_name" translatable="false">GNU General Public License v3.0 (GPL-3.0)</string>
+    <string name="msg_license_english_only">Only the original English text is legally binding.</string>
+    <string name="title_about_source">Source code</string>
+    <string name="msg_no_browser">No app to open the link</string>
+    <string name="whats_new_title">What’s new</string>
+    <string name="whats_new_badge">New</string>
+    <plurals name="whats_new_row_supporting">
+        <item quantity="one">Version %1$s, %2$d change</item>
+        <item quantity="other">Version %1$s, %2$d changes</item>
+    </plurals>
+    <string name="whats_new_updated_snackbar">Updated to %1$s</string>
+    <string name="button_next">Next</string>
+    <string name="button_copy">Copy</string>
+    <string name="msg_copied">Copied</string>
+
+    <!-- Stage 1a: the wizard, the keyboard's setup card, the Try field, the strip's Settings tool -->
+    <string name="msg_welcome">A keyboard for Polish and English that works without the Internet. What you type never leaves the phone.</string>
+    <string name="title_turn_on">Turn on Keyboard</string>
+    <string name="msg_turn_on">This keyboard is on Android’s list of input methods, but it’s turned off.</string>
+    <string name="msg_turn_on_warning">Android will warn that a keyboard can collect everything you type, including passwords. This keyboard has no Internet access, so what you type never leaves the phone.</string>
+    <string name="button_turn_on">Turn on</string>
+    <string name="label_turned_on">Turned on</string>
+    <string name="title_choose">Choose Keyboard</string>
+    <string name="msg_choose">Set this keyboard as the one that opens when you type.</string>
+    <string name="button_choose">Choose</string>
+    <string name="label_chosen">Selected</string>
+    <string name="hint_try_keyboard">Try the keyboard here</string>
+    <string name="tooltip_settings">Settings</string>
+</resources>

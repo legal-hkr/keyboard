@@ -1,0 +1,140 @@
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
+package sh.hnet.keyboard.ui
+
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
+import sh.hnet.keyboard.R
+import sh.hnet.keyboard.about.WhatsNew
+import sh.hnet.keyboard.setup.KeyboardSetup
+import sh.hnet.keyboard.ui.settings.AboutScreen
+import sh.hnet.keyboard.ui.settings.AppLicenseScreen
+import sh.hnet.keyboard.ui.settings.LanguageScreen
+import sh.hnet.keyboard.ui.settings.LicensesScreen
+import sh.hnet.keyboard.ui.settings.ResetScreen
+import sh.hnet.keyboard.ui.settings.SettingsRootScreen
+import sh.hnet.keyboard.ui.settings.WhatsNewScreen
+import sh.hnet.keyboard.ui.welcome.WizardScreen
+
+/**
+ * The app's shell: the first-run wizard until it is done, then one back stack with Settings at its root (SPEC §2.3) and its pages over it; snackbars.
+ */
+@Composable
+fun KeyboardApp() {
+    val context = LocalContext.current
+    val stack = rememberNavBackStack(Screen.Settings)
+    val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    val snackbars = remember { SnackbarHostState() }
+    var wizard by rememberSaveable { mutableStateOf(!KeyboardSetup.wizardDone(context)) }
+
+    // After an update, once: "Updated to x.y.z" with What's new (as ComfyChair); not over the wizard (the family's snackbar decision)
+    val updatedTo = stringResource(R.string.whats_new_updated_snackbar)
+    val whatsNew = stringResource(R.string.whats_new_title)
+    LaunchedEffect(wizard) {
+        if (wizard) return@LaunchedEffect
+        val version = WhatsNew.takeUpdateNotice(context) ?: return@LaunchedEffect
+        if (snackbars.showSnackbar(updatedTo.format(version), actionLabel = whatsNew, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) {
+            while (stack.size > 1) stack.removeAt(stack.lastIndex)
+            stack.add(Screen.SettingsAbout)
+            stack.add(Screen.SettingsWhatsNew)
+        }
+    }
+
+    if (wizard) {
+        WizardScreen(onDone = {
+            KeyboardSetup.markWizardDone(context)
+            wizard = false
+        })
+        return
+    }
+
+    val motion = MaterialTheme.motionScheme
+    val spatial: FiniteAnimationSpec<IntOffset> = motion.defaultSpatialSpec()
+    val effects: FiniteAnimationSpec<Float> = motion.defaultEffectsSpec()
+    val fastEffects: FiniteAnimationSpec<Float> = motion.fastEffectsSpec()
+    val shift = with(LocalDensity.current) { 30.dp.roundToPx() }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        snackbarHost = {
+            SnackbarHost(snackbars, Modifier.navigationBarsPadding()) { data ->
+                Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
+            }
+        },
+    ) { padding ->
+        NavDisplay(
+            backStack = stack,
+            onBack = back,
+            modifier = Modifier.fillMaxSize().padding(padding),
+            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator<NavKey>()),
+            transitionSpec = {
+                (slideInHorizontally(spatial) { shift } + fadeIn(effects)) togetherWith
+                    (slideOutHorizontally(spatial) { -shift } + fadeOut(fastEffects))
+            },
+            popTransitionSpec = {
+                (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
+                    (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
+            },
+            predictivePopTransitionSpec = {
+                (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
+                    (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
+            },
+            entryProvider = entryProvider {
+                entry<Screen.Settings> {
+                    SettingsRootScreen(
+                        onOpenLanguage = { stack.add(Screen.SettingsLanguage) },
+                        onOpenReset = { stack.add(Screen.SettingsReset) },
+                        onOpenAbout = { stack.add(Screen.SettingsAbout) },
+                    )
+                }
+                entry<Screen.SettingsAbout> {
+                    AboutScreen(
+                        onBack = back,
+                        onOpenWhatsNew = { stack.add(Screen.SettingsWhatsNew) },
+                        onOpenLicense = { stack.add(Screen.SettingsLicense) },
+                        onOpenLicenses = { stack.add(Screen.SettingsLicenses) },
+                    )
+                }
+                entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
+                entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
+                entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
+                entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = back) }
+                entry<Screen.SettingsLicense> { AppLicenseScreen(onBack = back) }
+            },
+        )
+    }
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The keyboard as Android lists it: Settings opens the app (SPEC §2.3). The languages join as subtypes with stage 1e. No key of its own switches to another input method: that is the system's switch-keyboard button (SPEC §2.1), so Android keeps offering it. -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="sh.hnet.keyboard.MainActivity"
+    android:supportsSwitchingToNextInputMethod="false" />

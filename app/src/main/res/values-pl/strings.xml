@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Klawiatura</string>
+    <string name="content_description_back">Wstecz</string>
+    <string name="title_settings">Ustawienia</string>
+    <string name="title_settings_about">O aplikacji</string>
+    <string name="label_version_value">Wersja %s</string>
+    <string name="button_cancel">Anuluj</string>
+    <string name="msg_about_privacy">Aplikacja nie ma dostępu do Internetu. Nic, co wpisujesz, nie opuszcza telefonu. Nauczone słowa i historia schowka są przechowywane tylko w telefonie.</string>
+    <string name="label_licenses">Licencje open source</string>
+    <string name="desc_licenses">Składniki open source użyte w aplikacji</string>
+    <string name="label_apache_license">Apache License 2.0</string>
+    <string name="label_bsd_license">Licencja BSD 3-Clause</string>
+    <string name="button_close">Zamknij</string>
+    <string name="title_settings_group_app">Aplikacja</string>
+    <string name="title_settings_group_data">Dane</string>
+    <string name="title_settings_language">Język</string>
+    <string name="language_system_default">Domyślny systemowy</string>
+    <string name="title_settings_reset">Resetowanie</string>
+    <string name="desc_settings_reset_row">Przywróć ustawienia domyślne</string>
+    <string name="desc_settings_reset">Wszystkie ustawienia wrócą do domyślnych, a język będzie zgodny z systemem.</string>
+    <string name="button_restore_defaults">Przywróć ustawienia domyślne</string>
+    <string name="title_confirm_restore_defaults">Przywrócić ustawienia domyślne?</string>
+    <string name="msg_confirm_restore_defaults">Wszystkie ustawienia wrócą do domyślnych, a język będzie zgodny z systemem.</string>
+    <string name="button_restore">Przywróć</string>
+    <string name="msg_defaults_restored">Przywrócono ustawienia domyślne</string>
+    <string name="title_about_license">Licencja</string>
+    <string name="msg_license_english_only">Wiążący jest wyłącznie oryginalny tekst w języku angielskim.</string>
+    <string name="title_about_source">Kod źródłowy</string>
+    <string name="msg_no_browser">Brak aplikacji, która otworzy ten link</string>
+    <string name="whats_new_title">Co nowego</string>
+    <string name="whats_new_badge">Nowe</string>
+    <plurals name="whats_new_row_supporting">
+        <item quantity="one">Wersja %1$s, %2$d zmiana</item>
+        <item quantity="few">Wersja %1$s, %2$d zmiany</item>
+        <item quantity="many">Wersja %1$s, %2$d zmian</item>
+        <item quantity="other">Wersja %1$s, %2$d zmiany</item>
+    </plurals>
+    <string name="whats_new_updated_snackbar">Zaktualizowano do wersji %1$s</string>
+    <string name="button_next">Dalej</string>
+    <string name="button_copy">Kopiuj</string>
+    <string name="msg_copied">Skopiowano</string>
+
+    <!-- Stage 1a: the wizard, the keyboard's setup card, the Try field, the strip's Settings tool -->
+    <string name="msg_welcome">Klawiatura do pisania po polsku i angielsku, która działa bez Internetu. Nic, co wpisujesz, nie opuszcza telefonu.</string>
+    <string name="title_turn_on">Włącz Klawiaturę</string>
+    <string name="msg_turn_on">Ta klawiatura jest na liście metod wprowadzania w Androidzie, ale jest wyłączona.</string>
+    <string name="msg_turn_on_warning">Android ostrzeże, że klawiatura może zbierać wszystko, co wpisujesz, także hasła. Ta klawiatura nie ma dostępu do Internetu, więc wpisywany tekst nie opuszcza telefonu.</string>
+    <string name="button_turn_on">Włącz</string>
+    <string name="label_turned_on">Włączona</string>
+    <string name="title_choose">Wybierz Klawiaturę</string>
+    <string name="msg_choose">Ustaw tę klawiaturę jako domyślną przy pisaniu.</string>
+    <string name="button_choose">Wybierz</string>
+    <string name="label_chosen">Wybrana</string>
+    <string name="hint_try_keyboard">Wypróbuj klawiaturę tutaj</string>
+    <string name="tooltip_settings">Ustawienia</string>
+</resources>
