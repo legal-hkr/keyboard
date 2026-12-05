@@ -1,0 +1,406 @@
+package sh.hnet.keyboard.ui.ime
+
+import android.os.SystemClock
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import sh.hnet.keyboard.R
+import sh.hnet.keyboard.ime.KeyboardController
+import sh.hnet.keyboard.ime.Measures
+import sh.hnet.keyboard.ime.OpenPopup
+import sh.hnet.keyboard.ime.Preview
+import sh.hnet.keyboard.input.Action
+import sh.hnet.keyboard.input.Privacy
+import sh.hnet.keyboard.input.ShiftMode
+import sh.hnet.keyboard.layout.Box as Area
+import sh.hnet.keyboard.layout.Bubble
+import sh.hnet.keyboard.layout.Key
+import sh.hnet.keyboard.layout.KeyBox
+import sh.hnet.keyboard.layout.KeyKind
+import sh.hnet.keyboard.layout.KeyStyle
+import sh.hnet.keyboard.layout.LabelSize
+import sh.hnet.keyboard.layout.Panels
+import sh.hnet.keyboard.layout.PopupCell
+
+/**
+ * The keys area (SPEC §1.4, §3): one pointer handler owns it all and hands every touch to the controller; the keys are drawn at their places with M3's roles, shapes and motion, then the key preview and the long-press popup over them, rising over the strip where they need to.
+ */
+@Composable
+fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
+    var width by remember { mutableIntStateOf(0) }
+    // Popup cells as wide as their words as drawn (Pause's "Czekanie"; the languages' names later)
+    val measurer = rememberTextMeasurer()
+    val pause = stringResource(R.string.label_key_pause)
+    val wait = stringResource(R.string.label_key_wait)
+    val wordStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = with(LocalDensity.current) { WORD_SIZE.toSp() })
+    // The width arrives with the first layout; the measures change with the screen's orientation
+    SideEffect {
+        controller.labelWidth = { text -> measurer.measure(resolve(text, pause, wait), wordStyle).size.width.toFloat() }
+        if (width > 0) controller.resize(width.toFloat(), measures)
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .onSizeChanged {
+                width = it.width
+                controller.resize(it.width.toFloat(), measures)
+            }
+            .pointerInput(controller) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        for (change in event.changes) {
+                            val id = change.id.value
+                            when {
+                                change.changedToDownIgnoreConsumed() -> controller.down(id, change.position.x, change.position.y, change.uptimeMillis)
+                                // Compose's cancel arrives as every finger lifting, already consumed: nothing is typed (SPEC §20)
+                                change.changedToUpIgnoreConsumed() -> if (change.isConsumed) controller.cancel() else controller.up(id, change.uptimeMillis)
+                                change.pressed && change.position != change.previousPosition -> controller.move(id, change.position.x, change.position.y, change.uptimeMillis)
+                            }
+                            change.consume()
+                        }
+                    }
+                }
+            },
+    ) {
+        val geometry = controller.geometry ?: return@Box
+        val look = KeyLook(
+            shift = controller.shiftMode,
+            trackpad = controller.trackpad,
+            action = controller.field.action,
+            privacy = controller.privacy,
+            name = controller.keyboard.name,
+        )
+        // An empty slot (a keypad's sign the field doesn't take) draws nothing and has no node: the places follow the drawn keys (review)
+        val drawn = geometry.keys.filter { it.key.style != KeyStyle.EMPTY }
+        Layout(
+            content = {
+                for (box in drawn) {
+                    key(controller.panel, box.key.id) {
+                        KeyView(box, controller.pressed[box.key.id] == true, look)
+                    }
+                }
+            },
+        ) { measurables, constraints ->
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                measurables.forEachIndexed { index, measurable ->
+                    val visual = drawn[index].visual
+                    val left = visual.left.roundToInt()
+                    val top = visual.top.roundToInt()
+                    val right = visual.right.roundToInt()
+                    val bottom = visual.bottom.roundToInt()
+                    measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), (bottom - top).coerceAtLeast(0))).place(left, top)
+                }
+            }
+        }
+        controller.preview?.let { PreviewBubble(controller, it, measures, geometry.width) }
+        controller.popup?.let { PopupView(it, measures, geometry.width) }
+    }
+    // Long presses and Delete's repeats: the touch machine's next deadline
+    val deadline = controller.deadline
+    LaunchedEffect(deadline) {
+        deadline ?: return@LaunchedEffect
+        while (SystemClock.uptimeMillis() < deadline) delay(deadline - SystemClock.uptimeMillis())
+        controller.tick(SystemClock.uptimeMillis())
+    }
+}
+
+/** What every key's look depends on besides itself. */
+private data class KeyLook(val shift: ShiftMode, val trackpad: Boolean, val action: Action, val privacy: Privacy, val name: String)
+
+/** A key's container, content and corners at rest and pressed (SPEC §3.2, §3.3); a corner of null is full round, half the key's height. */
+private data class Style(val container: Color, val pressedContainer: Color, val content: Color, val rest: Dp?, val pressed: Dp?)
+
+@Composable
+private fun KeyView(box: KeyBox, pressed: Boolean, look: KeyLook) {
+    val key = box.key
+    val scheme = MaterialTheme.colorScheme
+    val style = when {
+        key.kind == KeyKind.SHIFT -> when (look.shift) {
+            ShiftMode.OFF -> Style(scheme.secondaryContainer, scheme.secondaryContainer, scheme.onSecondaryContainer, 16.dp, null)
+            ShiftMode.ONCE -> Style(scheme.primaryContainer, scheme.primaryContainer, scheme.onPrimaryContainer, null, null)
+            ShiftMode.LOCKED -> Style(scheme.primary, scheme.primary, scheme.onPrimary, null, null)
+        }
+        key.style == KeyStyle.FUNCTION -> Style(scheme.secondaryContainer, scheme.secondaryContainer, scheme.onSecondaryContainer, 16.dp, null)
+        key.style == KeyStyle.SPACE -> Style(scheme.surfaceBright, scheme.secondaryContainer, scheme.onSurfaceVariant, null, 16.dp)
+        key.style == KeyStyle.ACTION -> Style(scheme.primary, scheme.primary, scheme.onPrimary, 16.dp, null)
+        else -> Style(scheme.surfaceBright, scheme.secondaryContainer, scheme.onSurface, 8.dp, null)
+    }
+    val half = with(LocalDensity.current) { (box.visual.height / 2).toDp() }
+    // The trackpad keeps the keys' shapes at rest and the space bar pressed under the finger (SPEC §9.2)
+    val down = pressed && (!look.trackpad || key.kind == KeyKind.SPACE)
+    val corner by animateDpAsState((if (down) style.pressed else style.rest)?.coerceAtMost(half) ?: half, MaterialTheme.motionScheme.fastSpatialSpec())
+    val container by animateColorAsState(if (down) style.pressedContainer else style.container, MaterialTheme.motionScheme.fastEffectsSpec())
+    Box(
+        Modifier
+            .fillMaxSize()
+            .keyDescription(key, look)
+            .clip(RoundedCornerShape(corner))
+            .background(container),
+    ) {
+        KeyContent(key, look, style.content)
+    }
+}
+
+/** What a key shows (SPEC §3.2–§3.9, §5, §11): a function's icon, a letter with its corner hint, a keypad digit with its letters, the space bar's keyboard name or "Not learning"; on the trackpad only the space bar's icon. */
+@Composable
+private fun KeyContent(key: Key, look: KeyLook, color: Color) {
+    if (look.trackpad) {
+        if (key.kind == KeyKind.SPACE) KeyIcon(R.drawable.ic_open_with, color)
+        return
+    }
+    when (key.kind) {
+        KeyKind.SHIFT -> KeyIcon(
+            when (look.shift) {
+                ShiftMode.OFF -> R.drawable.ic_shift_outline
+                ShiftMode.ONCE -> R.drawable.ic_shift
+                ShiftMode.LOCKED -> R.drawable.ic_keyboard_capslock
+            },
+            color,
+        )
+        KeyKind.DELETE -> KeyIcon(R.drawable.ic_backspace, color)
+        KeyKind.ACTION -> KeyIcon(actionIcon(look.action), color)
+        KeyKind.SPACE -> SpaceLabel(look, color)
+        KeyKind.EMPTY, KeyKind.LANGUAGE -> Unit
+        else -> Box(Modifier.fillMaxSize()) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                KeyText(label(key.label), labelSize(key.labelSize), color)
+                key.sub?.let { KeyText(it, 11.dp, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+            }
+            key.hint?.let {
+                KeyText(it, 11.dp, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp), MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/** The space bar's label (SPEC §3.9, §11): the keyboard's name, or the privacy state's icon with "Not learning". */
+@Composable
+private fun SpaceLabel(look: KeyLook, color: Color) {
+    val icon = when (look.privacy) {
+        Privacy.NONE -> null
+        Privacy.PASSWORD -> R.drawable.ic_password
+        Privacy.NO_LEARNING -> R.drawable.ic_domino_mask
+        Privacy.LOCKED -> R.drawable.ic_lock
+    }
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        KeyText(if (icon != null) stringResource(R.string.label_space_not_learning) else look.name, 12.dp, color, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun KeyIcon(@DrawableRes icon: Int, color: Color) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+    }
+}
+
+/** A key's text in dp, not following font scale: keys are fixed-size glyphs (SPEC §3.2). */
+@Composable
+private fun KeyText(text: String, size: Dp, color: Color, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.headlineSmall) {
+    val fontSize = with(LocalDensity.current) { size.toSp() }
+    Text(
+        text,
+        modifier = modifier,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        textAlign = TextAlign.Center,
+        style = style.copy(fontSize = fontSize, lineHeight = fontSize),
+    )
+}
+
+/** SPEC §3.2, §3.8, §5: letters 24 dp, the number row 20, keypad digits 28, words such as `?123` 14. */
+private fun labelSize(size: LabelSize): Dp = when (size) {
+    LabelSize.LETTER -> 24.dp
+    LabelSize.NUMBER_ROW -> 20.dp
+    LabelSize.KEYPAD -> 28.dp
+    LabelSize.WORD -> WORD_SIZE
+}
+
+private val WORD_SIZE = 14.dp
+
+/** A layout's label, or the app's string it names ("@pause"). */
+@Composable
+private fun label(text: String): String = resolve(text, stringResource(R.string.label_key_pause), stringResource(R.string.label_key_wait))
+
+private fun resolve(text: String, pause: String, wait: String): String = when (text) {
+    "${Panels.LABEL_REF}pause" -> pause
+    "${Panels.LABEL_REF}wait" -> wait
+    else -> text
+}
+
+@DrawableRes
+private fun actionIcon(action: Action): Int = when (action) {
+    Action.ENTER -> R.drawable.ic_keyboard_return
+    Action.GO -> R.drawable.ic_arrow_forward
+    Action.SEARCH -> R.drawable.ic_search
+    Action.SEND -> R.drawable.ic_send
+    Action.NEXT -> R.drawable.ic_keyboard_tab
+    Action.PREVIOUS -> R.drawable.ic_keyboard_tab_rtl
+    Action.DONE -> R.drawable.ic_check
+}
+
+/** Icon keys and the words' keys say what they are (SPEC §19); letters speak for themselves. */
+@Composable
+private fun Modifier.keyDescription(key: Key, look: KeyLook): Modifier {
+    val description = when (key.kind) {
+        KeyKind.SHIFT -> stringResource(
+            when (look.shift) {
+                ShiftMode.OFF -> R.string.content_description_key_shift
+                ShiftMode.ONCE -> R.string.content_description_key_shift_once
+                ShiftMode.LOCKED -> R.string.content_description_key_caps_lock
+            },
+        )
+        KeyKind.DELETE -> stringResource(R.string.content_description_key_delete)
+        KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> stringResource(R.string.content_description_key_symbols)
+        KeyKind.LETTERS -> stringResource(R.string.content_description_key_letters)
+        KeyKind.ACTION -> stringResource(
+            when (look.action) {
+                Action.ENTER -> R.string.content_description_action_enter
+                Action.GO -> R.string.content_description_action_go
+                Action.SEARCH -> R.string.content_description_action_search
+                Action.SEND -> R.string.content_description_action_send
+                Action.NEXT -> R.string.content_description_action_next
+                Action.PREVIOUS -> R.string.content_description_action_previous
+                Action.DONE -> R.string.content_description_action_done
+            },
+        )
+        else -> return this
+    }
+    return semantics { contentDescription = description }
+}
+
+/** The key preview (SPEC §3.5): drawn in the frame the key went down, gone 70 ms after it came up. */
+@Composable
+private fun PreviewBubble(controller: KeyboardController, preview: Preview, measures: Measures, width: Float) {
+    val area = Bubble.place(preview.box.visual, width, measures.bubble, windowTop = -measures.keysTop)
+    Floating(area, Modifier.shadow(6.dp, BUBBLE_SHAPE).background(MaterialTheme.colorScheme.surfaceContainerHighest, BUBBLE_SHAPE)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            KeyText(preview.text, 36.dp, MaterialTheme.colorScheme.onSurface)
+        }
+    }
+    if (!preview.held) {
+        LaunchedEffect(preview) {
+            delay(PREVIEW_LINGER_MS)
+            controller.dropPreview(preview)
+        }
+    }
+}
+
+/** The long-press popup (SPEC §3.4): it grows out of the key's preview bubble into its rows, the selected choice in `primary`, round. */
+@Composable
+private fun PopupView(open: OpenPopup, measures: Measures, width: Float) {
+    val layout = open.layout
+    val from = Bubble.place(open.box.visual, width, measures.bubble, windowTop = -measures.keysTop)
+    val grow = remember(open.box, layout) { Animatable(0f) }
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(grow) { grow.animateTo(1f, spec) }
+    val t = grow.value
+    val to = layout.container
+    fun between(a: Float, b: Float) = a + (b - a) * t
+    val area = Area(between(from.left, to.left), between(from.top, to.top), between(from.right, to.right), between(from.bottom, to.bottom))
+    Floating(area, Modifier.shadow(6.dp, BUBBLE_SHAPE).background(MaterialTheme.colorScheme.surfaceContainerHighest, BUBBLE_SHAPE).clip(BUBBLE_SHAPE)) {
+        layout.cells.forEachIndexed { row, cells ->
+            cells.forEachIndexed { column, cell ->
+                // Cells stay where they end up while the container grows around them
+                Floating(cell.offset(-area.left, -area.top)) {
+                    PopupChoice(layout.popup.rows[row][column], open.selected == row to column)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PopupChoice(cell: PopupCell, selected: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val color = if (selected) scheme.onPrimary else scheme.onSurface
+    Box(
+        Modifier.fillMaxSize().then(if (selected) Modifier.background(scheme.primary, RoundedCornerShape(50)) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            // The action key's new line (SPEC §3.7)
+            cell.text == "\n" -> Icon(painterResource(R.drawable.ic_keyboard_return), contentDescription = stringResource(R.string.content_description_action_enter), tint = color, modifier = Modifier.size(24.dp))
+            else -> {
+                val text = label(cell.label)
+                KeyText(text, if (text.codePointCount(0, text.length) > 1) WORD_SIZE else 24.dp, color)
+            }
+        }
+    }
+}
+
+/** A box at [area], in the keys area's pixels (it may reach above the keys area, over the strip). */
+@Composable
+private fun Floating(area: Area, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    Box(
+        Modifier
+            .offset { IntOffset(area.left.roundToInt(), area.top.roundToInt()) }
+            .size(with(density) { area.width.toDp() }, with(density) { area.height.toDp() })
+            .then(modifier),
+    ) {
+        content()
+    }
+}
+
+private val BUBBLE_SHAPE = RoundedCornerShape(16.dp)
+
+/** SPEC §3.5: the bubble stays this long after the finger lifts, so a quick tap is still seen. */
+private const val PREVIEW_LINGER_MS = 70L

@@ -55,4 +55,22 @@
     <string name="label_chosen">Selected</string>
     <string name="hint_try_keyboard">Try the keyboard here</string>
     <string name="tooltip_settings">Settings</string>
+
+    <!-- Stage 1c: the keys -->
+    <string name="label_space_not_learning">Not learning</string>
+    <string name="content_description_key_shift">Shift</string>
+    <string name="content_description_key_shift_once">Shift – on for one letter</string>
+    <string name="content_description_key_caps_lock">Caps lock</string>
+    <string name="content_description_key_delete">Delete</string>
+    <string name="content_description_key_symbols">Symbols</string>
+    <string name="content_description_key_letters">Letters</string>
+    <string name="content_description_action_enter">New line</string>
+    <string name="content_description_action_go">Go</string>
+    <string name="content_description_action_search">Search</string>
+    <string name="content_description_action_send">Send</string>
+    <string name="content_description_action_next">Next</string>
+    <string name="content_description_action_previous">Previous</string>
+    <string name="content_description_action_done">Done</string>
+    <string name="label_key_pause">Pause</string>
+    <string name="label_key_wait">Wait</string>
 </resources>

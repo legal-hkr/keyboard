@@ -82,4 +82,23 @@ class TextRulesTest {
         assertFalse(TextRules.continuesWord("a", " "))
         assertFalse(TextRules.continuesWord("a", "."))
     }
+
+    @Test
+    fun `the trackpad steps over whole characters and stops at the text's ends`() {
+        val text = "a\uD83D\uDC4D\uD83C\uDFFDb"
+        assertEquals(1, TextRules.moveByGraphemes(text, 0, 1))
+        assertEquals(5, TextRules.moveByGraphemes(text, 1, 1))
+        assertEquals(6, TextRules.moveByGraphemes(text, 0, 10))
+        assertEquals(0, TextRules.moveByGraphemes(text, 5, -3))
+        // A place inside a pair is taken from the character's start
+        assertEquals(5, TextRules.moveByGraphemes(text, 2, 1))
+    }
+
+    @Test
+    fun `capitals are looked for only where the field can want them`() {
+        assertTrue(TextRules.wantsCapitals(Field(capSentences = true), true))
+        assertFalse(TextRules.wantsCapitals(Field(capSentences = true), false))
+        assertFalse(TextRules.wantsCapitals(Field(), true))
+        assertFalse(TextRules.wantsCapitals(Field(capSentences = true, password = true), true))
+    }
 }

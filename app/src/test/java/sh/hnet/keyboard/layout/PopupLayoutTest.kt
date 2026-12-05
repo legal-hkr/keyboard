@@ -2,13 +2,14 @@ package sh.hnet.keyboard.layout
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PopupLayoutTest {
     private val metrics = PopupMetrics(cellHeight = 48f, padding = 4f, gap = 2f, margin = 4f)
     private val cell: (List<PopupCell>) -> Float = { 36f }
 
-    private fun place(popup: Popup, anchor: Box) = PopupLayout.place(popup, anchor, 360f, metrics, cell)!!
+    private fun place(popup: Popup, anchor: Box) = PopupLayout.place(popup, anchor, 360f, metrics, cellWidth = cell)!!
 
     @Test
     fun `the first choice sits over the key, the others toward the center`() {
@@ -59,17 +60,38 @@ class PopupLayoutTest {
         assertEquals(2, list.cells.size)
         assertEquals(english, list.popup.rows[0][0])
         assertEquals(polski, list.popup.rows[1][0])
-        assertNull(PopupLayout.place(Popup(listOf(emptyList())), Box(76f, 200f, 107f, 246f), 360f, metrics, cell))
+        assertNull(PopupLayout.place(Popup(listOf(emptyList())), Box(76f, 200f, 107f, 246f), 360f, metrics, cellWidth = cell))
     }
 
     @Test
     fun `a popup wider than the window keeps its first choice in view`() {
         val wide = Popup.of((1..12).map { it.toString() })
         // From a key at the right edge the row extends left: its first choice stays at the right
-        val right = PopupLayout.place(Popup(listOf(wide.rows.flatten())), Box(327f, 200f, 358f, 246f), 360f, metrics, cell)!!
+        val right = PopupLayout.place(Popup(listOf(wide.rows.flatten())), Box(327f, 200f, 358f, 246f), 360f, metrics, cellWidth = cell)!!
         assertEquals(356f, right.container.right, 0.01f)
         assertEquals(356f - 4f, right.cells[0][0].right, 0.01f)
-        val left = PopupLayout.place(Popup(listOf(wide.rows.flatten())), Box(2f, 200f, 33f, 246f), 360f, metrics, cell)!!
+        val left = PopupLayout.place(Popup(listOf(wide.rows.flatten())), Box(2f, 200f, 33f, 246f), 360f, metrics, cellWidth = cell)!!
         assertEquals(4f, left.container.left, 0.01f)
+    }
+
+    @Test
+    fun `a popup may rise over the strip, down to the window's top`() {
+        // The keys area's top row, 72 px under the window's top (preview zone and strip)
+        val high = PopupLayout.place(Popup(listOf(listOf(PopupCell("a")), listOf(PopupCell("b")), listOf(PopupCell("c")))), Box(76f, 8f, 107f, 54f), 360f, metrics, windowTop = -72f, cellWidth = cell)!!
+        assertTrue(high.container.top < 0f)
+        assertEquals(-72f, high.container.top, 0.01f)
+    }
+
+    @Test
+    fun `the preview bubble sits over its key and stays inside the window`() {
+        val bubble = BubbleMetrics(width = 56f, height = 72f, gap = 2f, margin = 4f)
+        val g = Bubble.place(Box(146f, 66f, 177f, 112f), 360f, bubble, windowTop = -72f)
+        assertEquals(161.5f, g.centerX, 0.01f)
+        assertEquals(64f, g.bottom, 0.01f)
+        assertEquals(72f, g.height, 0.01f)
+        assertEquals(4f, Bubble.place(Box(2f, 8f, 33f, 54f), 360f, bubble).left, 0.01f)
+        assertEquals(356f, Bubble.place(Box(327f, 8f, 358f, 54f), 360f, bubble).right, 0.01f)
+        // Landscape's shorter strip: the bubble stays inside the window, over its key
+        assertEquals(-64f, Bubble.place(Box(146f, 8f, 177f, 38f), 360f, bubble, windowTop = -64f).top, 0.01f)
     }
 }

@@ -7,46 +7,87 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import sh.hnet.keyboard.R
+import sh.hnet.keyboard.ime.KeyboardController
+import sh.hnet.keyboard.ime.Measures
+import sh.hnet.keyboard.layout.BubbleMetrics
+import sh.hnet.keyboard.layout.Metrics
+import sh.hnet.keyboard.layout.PopupMetrics
 import sh.hnet.keyboard.ui.components.TooltipIconButton
 
 /** The transparent band above the strip where the top row's key previews rise (SPEC §2.1): part of the window, outside its content and touchable area. */
 val PREVIEW_ZONE = 24.dp
 
 /**
- * The keyboard's window (SPEC §2.1), top to bottom: the preview zone, the strip, the keys area and the system's navigation area, the ground (`surface-container`) continuing under it. Sizes are the default height's: a 48 dp strip and a 224 dp keys area in portrait (4 dp, four rows of 54, 4 dp), a 40 dp strip and rows at 0.7 of the pitch in landscape (§10.1).
+ * The keyboard's window (SPEC §2.1), top to bottom: the preview zone, the strip, the keys area and the system's navigation area, the ground (`surface-container`) continuing under it. Sizes are the default height's: a 48 dp strip and rows of 54 dp with 4 dp above and below in portrait, a 40 dp strip and rows at 0.7 of the pitch in landscape (§10.1). With a physical keyboard in use the keys are left out and the strip stays (§18).
  */
 @Composable
-fun KeyboardWindow(unlocked: Boolean, onOpenSettings: () -> Unit) {
+fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown: Boolean, onOpenSettings: () -> Unit) {
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val strip = if (landscape) STRIP_LANDSCAPE else STRIP
     val pitch = if (landscape) PITCH * LANDSCAPE_FACTOR else PITCH
+    val density = LocalDensity.current
+    val measures = remember(density, pitch, strip) { measures(density, pitch, strip) }
     Column(Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(PREVIEW_ZONE))
         Column(
             Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surfaceContainer)
-                .windowInsetsPadding(WindowInsets.navigationBars),
+                // The system's navigation area: in an input method's window its hide and switch-keyboard buttons come as the caption bar, not the navigation bar (owner's test, 5 Dec 2026)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))),
         ) {
             Strip(strip, unlocked, onOpenSettings)
-            Spacer(Modifier.fillMaxWidth().height(keysArea(pitch)))
+            if (keysShown) {
+                // As tall as the panel's rows: four, or with the number row a fifth at 0.8 (SPEC §3.8)
+                val rows = controller.rows.sumOf { it.height.toDouble() }.toFloat().takeIf { it > 0f } ?: DEFAULT_ROWS
+                KeySurface(controller, measures, PADDING + pitch * rows + PADDING)
+            }
         }
     }
+}
+
+/** The keys area's measures in pixels (SPEC §2.4, §3.1, §3.4, §3.5, §9.2). */
+private fun measures(density: Density, pitch: Dp, strip: Dp): Measures = with(density) {
+    Measures(
+        metrics = Metrics(rowPitch = pitch.toPx(), sidePadding = PADDING.toPx(), topPadding = PADDING.toPx(), bottomPadding = PADDING.toPx(), gapX = 4.dp.toPx(), gapY = 8.dp.toPx()),
+        popup = PopupMetrics(cellHeight = 48.dp.toPx(), padding = 4.dp.toPx(), gap = 2.dp.toPx(), margin = 4.dp.toPx()),
+        cell = 36.dp.toPx(),
+        wideCell = 44.dp.toPx(),
+        bubble = BubbleMetrics(width = 56.dp.toPx(), height = 72.dp.toPx(), gap = 2.dp.toPx(), margin = 4.dp.toPx()),
+        slop = 8.dp.toPx(),
+        deadZone = 18.dp.toPx(),
+        keysTop = (PREVIEW_ZONE + strip).toPx(),
+        labelPadding = 16.dp.toPx(),
+        slowPerCharacter = 10.dp.toPx(),
+        fastPerCharacter = 4.dp.toPx(),
+        perLine = 28.dp.toPx(),
+        // dp per millisecond: slow travel at 0.3 and below, fast at 1.5 and above
+        slowSpeed = 0.3.dp.toPx(),
+        fastSpeed = 1.5.dp.toPx(),
+    )
 }
 
 /**
@@ -70,10 +111,9 @@ private fun Strip(height: Dp, unlocked: Boolean, onOpenSettings: () -> Unit) {
     }
 }
 
-/** The keys area's height for a row pitch: four rows with 4 dp above and below (SPEC §2.1). */
-private fun keysArea(pitch: Dp): Dp = 4.dp + pitch * 4 + 4.dp
-
 private val STRIP = 48.dp
 private val STRIP_LANDSCAPE = 40.dp
 private val PITCH = 54.dp
 private const val LANDSCAPE_FACTOR = 0.7f
+private val PADDING = 4.dp
+private const val DEFAULT_ROWS = 4f

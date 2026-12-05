@@ -54,4 +54,22 @@
     <string name="label_chosen">Wybrana</string>
     <string name="hint_try_keyboard">Wypróbuj klawiaturę tutaj</string>
     <string name="tooltip_settings">Ustawienia</string>
+
+    <!-- Stage 1c: the keys -->
+    <string name="label_space_not_learning">Bez nauki</string>
+    <string name="content_description_key_shift">Shift</string>
+    <string name="content_description_key_shift_once">Shift – jedna wielka litera</string>
+    <string name="content_description_key_caps_lock">Caps Lock</string>
+    <string name="content_description_key_delete">Usuń</string>
+    <string name="content_description_key_symbols">Symbole</string>
+    <string name="content_description_key_letters">Litery</string>
+    <string name="content_description_action_enter">Nowy wiersz</string>
+    <string name="content_description_action_go">Przejdź</string>
+    <string name="content_description_action_search">Szukaj</string>
+    <string name="content_description_action_send">Wyślij</string>
+    <string name="content_description_action_next">Dalej</string>
+    <string name="content_description_action_previous">Wstecz</string>
+    <string name="content_description_action_done">Gotowe</string>
+    <string name="label_key_pause">Pauza</string>
+    <string name="label_key_wait">Czekanie</string>
 </resources>

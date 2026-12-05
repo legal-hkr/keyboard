@@ -4,9 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Resources
 import android.inputmethodservice.InputMethodService
+import android.os.SystemClock
 import android.os.UserManager
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
@@ -21,6 +25,8 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlin.math.roundToInt
 import sh.hnet.keyboard.MainActivity
+import sh.hnet.keyboard.input.Field
+import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.ui.ime.KeyboardWindow
 import sh.hnet.keyboard.ui.ime.PREVIEW_ZONE
 import sh.hnet.keyboard.ui.theme.KeyboardTheme
@@ -36,6 +42,19 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     private var inputView: View? = null
 
+    private val feedback = object : Feedback {
+        override fun keyDown() = haptic(HapticFeedbackConstants.KEYBOARD_TAP)
+
+        override fun longPress() = haptic(HapticFeedbackConstants.LONG_PRESS)
+
+        override fun tick() = haptic(HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    private lateinit var controller: KeyboardController
+
+    /** The keys show; false while a physical keyboard is in use and Android doesn't ask for them (the strip stays, SPEC §18). */
+    private val keysShown = mutableStateOf(true)
+
     /** Before the first unlock the app's pages can't open and nothing typed may be kept (SPEC §11); read at the start and followed to the unlock (review: it started as unlocked and changed only with the next field). */
     private val unlocked = mutableStateOf(true)
 
@@ -44,6 +63,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             unlocked.value = true
+            controller.locked = false
             stopWatchingUnlock()
         }
     }
@@ -59,6 +79,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         unlocked.value = getSystemService(UserManager::class.java).isUserUnlocked
+        val store = LayoutStore { name -> assets.open("layouts/$name").bufferedReader().use { it.readText() } }
+        // The phone's language, not the app's own (Settings › Language changes only the app's pages)
+        val language = Resources.getSystem().configuration.locales[0].language
+        controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(language), SystemClock::uptimeMillis)
+        controller.locked = !unlocked.value
         if (!unlocked.value) {
             ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
             watchingUnlock = true
@@ -75,6 +100,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        controller.finish()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
     }
 
@@ -88,12 +114,37 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             setViewTreeSavedStateRegistryOwner(this@KeyboardService)
             setContent {
                 KeyboardTheme {
-                    KeyboardWindow(unlocked = unlocked.value, onOpenSettings = ::openSettings)
+                    KeyboardWindow(controller, unlocked = unlocked.value, keysShown = keysShown.value, onOpenSettings = ::openSettings)
                 }
             }
         }
         inputView = view
         return view
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        controller.start(Field.of(info.inputType, info.imeOptions), info.initialSelStart, info.initialSelEnd, restarting)
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        controller.finish()
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        controller.selectionChanged(newSelStart, newSelEnd)
+    }
+
+    /** The window always shows, for the strip; Android's own answer (no physical keyboard, or its setting to show the on-screen one anyway) decides the keys (SPEC §18). */
+    override fun onEvaluateInputViewShown(): Boolean {
+        keysShown.value = super.onEvaluateInputViewShown()
+        return true
+    }
+
+    private fun haptic(constant: Int) {
+        inputView?.performHapticFeedback(constant)
     }
 
     /** Never the old full-screen editing mode in landscape: the keyboard sits under the app as in portrait (SPEC §10.1). */

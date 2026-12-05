@@ -1,0 +1,51 @@
+package sh.hnet.keyboard.ime
+
+/** The text around the selection as the app reports it: [offset] is where [text] starts in the field. */
+data class Around(val text: CharSequence, val offset: Int)
+
+/**
+ * The field the keyboard types into, as the controller sees it (an `InputConnection` in the keyboard, a fake in tests). Every call is one request to the app; none waits for the keyboard's own state.
+ */
+interface TextTarget {
+    /** Up to [length] characters before the cursor (before the selection's start); null when the app doesn't say. */
+    fun before(length: Int): CharSequence?
+
+    /** The text around the selection, [length] characters each side beyond it; null when the app doesn't say. */
+    fun around(length: Int): Around?
+
+    /** Types [text] in place of the selection. */
+    fun commit(text: String)
+
+    /** Removes [length] UTF-16 units before the cursor. */
+    fun deleteBefore(length: Int)
+
+    /** A key's press and release (Delete, Enter, the arrows), with [meta] state (Shift for selecting). */
+    fun key(code: Int, meta: Int = 0)
+
+    /** Characters for a field that reads key events only (`TYPE_NULL`). */
+    fun keyChars(text: String)
+
+    /** Enter as Android's own keyboards send it in a one-line field: the field's default action, else the Enter key. */
+    fun enter()
+
+    /** The field's editor action (`EditorInfo.IME_ACTION_*`). */
+    fun action(id: Int)
+
+    /** Sets the selection; [start] is its anchor, so [start] past [end] selects backward. */
+    fun select(start: Int, end: Int)
+
+    /** Edits that the app sees as one. */
+    fun batch(block: () -> Unit)
+}
+
+/** The keyboard's touch feedback (SPEC §9.1, §3.4, §9.2). */
+interface Feedback {
+    /** A key went down. */
+    fun keyDown()
+
+    /** A popup opened or the space bar became the trackpad. */
+    fun longPress()
+
+    /** The trackpad moved the cursor. */
+    fun tick()
+}

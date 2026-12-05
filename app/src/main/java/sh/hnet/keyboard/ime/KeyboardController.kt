@@ -1,0 +1,576 @@
+package sh.hnet.keyboard.ime
+
+import android.view.KeyEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.math.abs
+import sh.hnet.keyboard.input.Action
+import sh.hnet.keyboard.input.CursorSteps
+import sh.hnet.keyboard.input.Field
+import sh.hnet.keyboard.input.KeyboardSettings
+import sh.hnet.keyboard.input.Keypad
+import sh.hnet.keyboard.input.Privacy
+import sh.hnet.keyboard.input.Shift
+import sh.hnet.keyboard.input.ShiftMode
+import sh.hnet.keyboard.input.Steps
+import sh.hnet.keyboard.input.TextRules
+import sh.hnet.keyboard.input.TouchConfig
+import sh.hnet.keyboard.input.TouchEffect
+import sh.hnet.keyboard.input.TouchHost
+import sh.hnet.keyboard.input.TouchMachine
+import sh.hnet.keyboard.layout.BubbleMetrics
+import sh.hnet.keyboard.layout.Casing
+import sh.hnet.keyboard.layout.Geometry
+import sh.hnet.keyboard.layout.KeyBox
+import sh.hnet.keyboard.layout.KeyGeometry
+import sh.hnet.keyboard.layout.KeyKind
+import sh.hnet.keyboard.layout.Keyboard
+import sh.hnet.keyboard.layout.LayoutStore
+import sh.hnet.keyboard.layout.Metrics
+import sh.hnet.keyboard.layout.PanelInput
+import sh.hnet.keyboard.layout.PanelKind
+import sh.hnet.keyboard.layout.PanelRow
+import sh.hnet.keyboard.layout.Panels
+import sh.hnet.keyboard.layout.PopupCell
+import sh.hnet.keyboard.layout.PopupLayout
+import sh.hnet.keyboard.layout.PopupMetrics
+
+/**
+ * The keys area's measures in pixels for the screen and the height (SPEC §2.4, §3.1, §3.4, §3.5, §9.2): the rows, the popups and the preview bubble, the touch machine's distances, the trackpad's travel per character and line, and where the keys area starts below the window's top (popups and previews may rise over the strip and the preview zone).
+ */
+data class Measures(
+    val metrics: Metrics,
+    val popup: PopupMetrics,
+    /** A popup cell's width: 36 dp, a word's (the domains) 44. */
+    val cell: Float,
+    val wideCell: Float,
+    val bubble: BubbleMetrics,
+    val slop: Float,
+    val deadZone: Float,
+    val keysTop: Float,
+    /** Room around a word's label in a popup cell. */
+    val labelPadding: Float,
+    val slowPerCharacter: Float,
+    val fastPerCharacter: Float,
+    val perLine: Float,
+    val slowSpeed: Float,
+    val fastSpeed: Float,
+)
+
+/** The key preview's bubble (SPEC §3.5): the key, what it will type, and whether the finger is still on it (the bubble stays 70 ms after it lifts). */
+data class Preview(val box: KeyBox, val text: String, val held: Boolean = true)
+
+/** The long-press popup that is open, with its selected cell (row, column); null when releasing would cancel. */
+data class OpenPopup(val box: KeyBox, val layout: PopupLayout, val selected: Pair<Int, Int>?)
+
+/**
+ * The keyboard's state and its answers to touches (SPEC §3–§5, §9, §11): it feeds the touch machine, applies its effects to the field through [target], and holds what the keys area shows (the panel's keys and their places, Shift, the pressed keys, the preview, the popup, the trackpad). Free of Android's views, so its rules run in tests with a fake field.
+ */
+class KeyboardController(
+    private val target: TextTarget,
+    private val feedback: Feedback,
+    private val store: LayoutStore,
+    keyboard: Keyboard,
+    /** Now, in the touch events' time base (`SystemClock.uptimeMillis`). */
+    private val clock: () -> Long,
+) : TouchHost {
+    var keyboard by mutableStateOf(keyboard)
+        private set
+
+    var field by mutableStateOf(Field.DEFAULT)
+        private set
+
+    /** The phone wasn't unlocked since it started (SPEC §11). */
+    var locked by mutableStateOf(false)
+
+    var settings = KeyboardSettings()
+        private set
+
+    var panel by mutableStateOf(PanelKind.LETTERS)
+        private set
+
+    var rows: List<PanelRow> by mutableStateOf(emptyList())
+        private set
+
+    /** The keys' places, once the keys area's width is known. */
+    var geometry: KeyGeometry? by mutableStateOf(null)
+        private set
+
+    /** Shift as shown: held without a letter typed yet it shows Once. */
+    var shiftMode by mutableStateOf(ShiftMode.OFF)
+        private set
+
+    /** The keys under a finger, by id. */
+    val pressed = mutableStateMapOf<Int, Boolean>()
+
+    var preview: Preview? by mutableStateOf(null)
+        private set
+
+    var popup: OpenPopup? by mutableStateOf(null)
+        private set
+
+    /** The space bar's trackpad is on: the keys lose their labels (SPEC §9.2). */
+    var trackpad by mutableStateOf(false)
+        private set
+
+    /** When the touch machine next needs [tick]. */
+    var deadline: Long? by mutableStateOf(null)
+        private set
+
+    var measures: Measures? = null
+        private set
+
+    /** Why nothing is learned (SPEC §11): the field's reason first, then the lock. */
+    val privacy: Privacy
+        get() = when {
+            this.field.privacy != Privacy.NONE -> this.field.privacy
+            locked -> Privacy.LOCKED
+            else -> Privacy.NONE
+        }
+
+    private val shift = Shift()
+    private val machine = TouchMachine(this, touchConfig())
+    private var width = 0f
+    private var steps: CursorSteps? = null
+    private var builtUpper = false
+
+    // The field's selection as last reported (-1: unknown)
+    private var selectionStart = -1
+    private var selectionEnd = -1
+
+    /** The letters were opened from a keypad's `ABC` (SPEC §5). */
+    private var fromKeypad = false
+
+    /** A symbol (not a digit) was typed on the symbols: a space brings the letters back (SPEC §4). */
+    private var lettersAfterSpace = false
+
+    /** When this keyboard last typed a space, for the double space's period (SPEC §3.9). */
+    private var lastSpace: Long? = null
+
+    private var selecting = false
+    private var anchor = -1
+    private var cursor = -1
+
+    /** Arrow keys the trackpad sent whose new cursor the app hasn't reported yet: until it does, characters move by arrow keys too (review: a late report put the cursor back). */
+    private var pendingKeys = 0
+
+    /** Measures a popup cell's label as drawn, after an app string it names ("@wait") is put in; set by the keys area. */
+    var labelWidth: (String) -> Float = { 0f }
+
+    // Input
+
+    fun down(id: Long, x: Float, y: Float, time: Long) = apply(machine.down(id, x, y, time))
+
+    fun move(id: Long, x: Float, y: Float, time: Long) = apply(machine.move(id, x, y, time))
+
+    fun up(id: Long, time: Long) = apply(machine.up(id, time))
+
+    fun tick(time: Long) = apply(machine.tick(time))
+
+    /** The touches were taken away (the system's cancel): nothing typed. */
+    fun cancel() = apply(machine.cancel())
+
+    // The field and the window
+
+    /** A field got the keyboard (SPEC §5): its keypad or the letters, Shift as its text asks. The same field restarted by its app keeps the panel, Shift and the gesture (review: Caps lock and the symbols were lost on every restart). */
+    fun start(field: Field, selectionStart: Int, selectionEnd: Int, restarting: Boolean = false) {
+        if (restarting && field == this.field) {
+            this.selectionStart = selectionStart
+            this.selectionEnd = selectionEnd
+            if (!machine.active) updateCapitals()
+            return
+        }
+        apply(machine.cancel())
+        this.field = field
+        shift.reset()
+        panel = if (field.keypad == Keypad.LETTERS) PanelKind.LETTERS else PanelKind.KEYPAD
+        fromKeypad = false
+        lettersAfterSpace = false
+        lastSpace = null
+        preview = null
+        pressed.clear()
+        this.selectionStart = selectionStart
+        this.selectionEnd = selectionEnd
+        build()
+        updateCapitals()
+    }
+
+    /** The field went away or the keyboard hid (SPEC §20): every gesture dropped, nothing typed. */
+    fun finish() {
+        apply(machine.cancel())
+        preview = null
+    }
+
+    /** The app reports the selection. The keyboard's own edits were already followed (their report changes nothing); anything else moved the cursor. */
+    fun selectionChanged(start: Int, end: Int) {
+        if (trackpad) {
+            // Only the arrow keys' results matter; the trackpad's own selections are known already, and their late reports would put the cursor back
+            if (pendingKeys > 0) {
+                pendingKeys--
+                selectionStart = start
+                selectionEnd = end
+                cursor = if (selecting && start == anchor) end else if (selecting) start else end
+            }
+            return
+        }
+        if (start == selectionStart && end == selectionEnd) return
+        selectionStart = start
+        selectionEnd = end
+        // The cursor moved elsewhere: a space typed there is not a double space (review)
+        lastSpace = null
+        if (!machine.active) updateCapitals()
+    }
+
+    fun resize(width: Float, measures: Measures) {
+        if (width == this.width && measures == this.measures) return
+        this.width = width
+        this.measures = measures
+        machine.config = touchConfig()
+        steps = CursorSteps(measures.slowPerCharacter, measures.fastPerCharacter, measures.perLine, measures.slowSpeed, measures.fastSpeed)
+        place()
+    }
+
+    fun update(settings: KeyboardSettings) {
+        if (settings == this.settings) return
+        this.settings = settings
+        machine.config = touchConfig()
+        build()
+        updateCapitals()
+    }
+
+    /** The bubble's 70 ms after the finger lifted are over (SPEC §3.5). */
+    fun dropPreview(shown: Preview) {
+        if (preview == shown) preview = null
+    }
+
+    // TouchHost
+
+    override fun hit(x: Float, y: Float): KeyBox? = geometry?.hit(x, y)
+
+    override fun popup(box: KeyBox): PopupLayout? {
+        val measures = measures ?: return null
+        if (box.key.popup.isEmpty) return null
+        return PopupLayout.place(box.key.popup, box.visual, width, measures.popup, windowTop = -measures.keysTop) { row ->
+            // A word (the domains, Pause's Wait) as wide as its longest label, at least the wide cell (review: "Czekanie" was cut)
+            if (row.any { it.label.codePointCount(0, it.label.length) > 1 }) maxOf(measures.wideCell, row.maxOf { labelWidth(it.label) } + measures.labelPadding) else measures.cell
+        }
+    }
+
+    // Effects
+
+    private fun apply(effects: List<TouchEffect>) {
+        for (effect in effects) effect(effect)
+        deadline = machine.nextDeadline()
+    }
+
+    private fun effect(effect: TouchEffect) {
+        when (effect) {
+            is TouchEffect.Pressed -> {
+                pressed[effect.box.key.id] = true
+                feedback.keyDown()
+                // A new key's bubble replaces the last one at once (SPEC §3.5)
+                previewFor(effect.box)?.let { preview = it }
+            }
+            is TouchEffect.Released -> {
+                pressed.remove(effect.box.key.id)
+                preview?.takeIf { it.held && it.box.key.id == effect.box.key.id }?.let { preview = it.copy(held = false) }
+            }
+            is TouchEffect.Type -> type(effect.box, effect.text)
+            is TouchEffect.Tap -> tap(effect.box)
+            is TouchEffect.Choose -> choose(effect.box, effect.cell)
+            is TouchEffect.ShiftDown -> {
+                shift.down()
+                shiftChanged()
+            }
+            is TouchEffect.ShiftUp -> {
+                shift.up(effect.time)
+                shiftChanged()
+            }
+            TouchEffect.ShiftCanceled -> {
+                shift.cancelHold()
+                shiftChanged()
+            }
+            TouchEffect.LongPress -> feedback.longPress()
+            is TouchEffect.PopupOpened -> {
+                popup = OpenPopup(effect.box, effect.layout, 0 to 0)
+                preview = null
+            }
+            is TouchEffect.PopupSelected -> popup = popup?.copy(selected = effect.cell)
+            TouchEffect.PopupClosed -> popup = null
+            is TouchEffect.Repeat -> if (effect.word) deleteWord() else deleteCharacter()
+            TouchEffect.TrackpadStarted -> {
+                trackpad = true
+                selecting = false
+                pendingKeys = 0
+                lastSpace = null
+                preview = null
+                steps?.reset()
+                cursor = selectionEnd
+                anchor = cursor
+            }
+            is TouchEffect.TrackpadMoved -> moveCursor(effect.dx, effect.dy, effect.time)
+            TouchEffect.TrackpadSelecting -> {
+                selecting = true
+                anchor = cursor
+            }
+            TouchEffect.TrackpadEnded -> {
+                trackpad = false
+                selecting = false
+                pendingKeys = 0
+                // Shift for the cursor's new place (review)
+                updateCapitals()
+            }
+            TouchEffect.SlideStarted -> showPanel(PanelKind.SYMBOLS)
+            TouchEffect.SlideEnded -> showPanel(PanelKind.LETTERS)
+        }
+    }
+
+    private fun type(box: KeyBox, text: String) {
+        // A letter takes its case from Shift now, not from when it was pressed (rolling "th" at a sentence's start gives "Th")
+        val typed = if (box.key.cased) Casing.apply(text, shift.upper, keyboard.locale) else text
+        write(typed)
+        lastSpace = null
+        if (panel == PanelKind.SYMBOLS || panel == PanelKind.SYMBOLS_MORE) lettersAfterSpace = !typed.all { it.isDigit() }
+        shift.typed()
+        updateCapitals()
+    }
+
+    private fun tap(box: KeyBox) {
+        when (box.key.kind) {
+            KeyKind.SPACE -> space()
+            KeyKind.DELETE -> deleteCharacter()
+            KeyKind.ACTION -> action()
+            KeyKind.SYMBOLS -> if (fromKeypad) {
+                fromKeypad = false
+                showPanel(PanelKind.KEYPAD)
+            } else {
+                showPanel(PanelKind.SYMBOLS)
+            }
+            KeyKind.SYMBOLS_MORE -> showPanel(PanelKind.SYMBOLS_MORE)
+            KeyKind.LETTERS -> {
+                if (panel == PanelKind.KEYPAD) fromKeypad = true
+                showPanel(PanelKind.LETTERS)
+            }
+            // The language key joins with the user's list of languages (Stage 1e); until then there is one keyboard and no key
+            else -> Unit
+        }
+    }
+
+    private fun choose(box: KeyBox, cell: PopupCell) {
+        // The action key's new line in a multi-line field that wants Send (SPEC §3.7)
+        if (box.key.kind == KeyKind.ACTION) {
+            write(cell.text)
+            lastSpace = null
+            updateCapitals()
+        }
+    }
+
+    private fun write(text: String) {
+        if (field.raw) target.keyChars(text) else target.commit(text)
+        advance(text.length)
+    }
+
+    /** Follows the keyboard's own edit of the selection's place by [length] (negative: deleted), so its report is recognized and Delete right after typing over a selection deletes (review). */
+    private fun advance(length: Int) {
+        if (selectionStart < 0) return
+        selectionStart = maxOf(0, minOf(selectionStart, selectionEnd) + length)
+        selectionEnd = selectionStart
+    }
+
+    /** The space bar's tap (SPEC §3.9, §4): a space, or ". " for a second space soon after one, then the letters again after a symbol. */
+    private fun space() {
+        val now = clock()
+        val last = lastSpace
+        if (settings.doubleSpacePeriod && !field.raw && last != null && now - last <= DOUBLE_SPACE_MS && TextRules.doubleSpacePeriod(target.before(CONTEXT), field)) {
+            target.batch {
+                target.deleteBefore(1)
+                target.commit(". ")
+            }
+            advance(1)
+            lastSpace = null
+        } else {
+            write(" ")
+            lastSpace = now
+        }
+        if (lettersAfterSpace) showPanel(PanelKind.LETTERS)
+        updateCapitals()
+    }
+
+    /** Delete (SPEC §3.10): the selection, else the last character as people see it; Android's Delete key where the app gives no text. */
+    private fun deleteCharacter() {
+        lastSpace = null
+        when {
+            field.raw -> target.key(KeyEvent.KEYCODE_DEL)
+            deleteSelection() -> Unit
+            else -> {
+                val before = target.before(CONTEXT)
+                if (before.isNullOrEmpty()) {
+                    target.key(KeyEvent.KEYCODE_DEL)
+                } else {
+                    val length = TextRules.lastGraphemeLength(before)
+                    target.deleteBefore(length)
+                    advance(-length)
+                }
+            }
+        }
+        updateCapitals()
+    }
+
+    /** Delete held long (SPEC §3.10): the word before the cursor with the spaces after it. */
+    private fun deleteWord() {
+        lastSpace = null
+        when {
+            field.raw -> target.key(KeyEvent.KEYCODE_DEL)
+            deleteSelection() -> Unit
+            else -> {
+                val before = target.before(WORD_CONTEXT)
+                val length = before?.let { TextRules.lastWordLength(it) } ?: 0
+                if (length == 0) {
+                    target.key(KeyEvent.KEYCODE_DEL)
+                } else {
+                    target.deleteBefore(length)
+                    advance(-length)
+                }
+            }
+        }
+        updateCapitals()
+    }
+
+    private fun deleteSelection(): Boolean {
+        if (selectionStart < 0 || selectionStart == selectionEnd) return false
+        target.commit("")
+        // Held Delete comes back before the app reports the new selection
+        advance(0)
+        return true
+    }
+
+    /** The action key (SPEC §3.7): the field's action, or a new line. */
+    private fun action() {
+        lastSpace = null
+        when {
+            field.raw -> target.key(KeyEvent.KEYCODE_ENTER)
+            field.action != Action.ENTER -> target.action(field.editorAction)
+            field.multiLine -> write("\n")
+            else -> target.enter()
+        }
+        updateCapitals()
+    }
+
+    /** The trackpad's travel (SPEC §9.2): lines by the field's own arrow keys, characters by setting the selection where the app reports its text, else by arrow keys too. */
+    private fun moveCursor(dx: Float, dy: Float, time: Long) {
+        val moved = steps?.move(dx, dy, time) ?: return
+        if (moved.isEmpty) return
+        // A tick per character and line moved (SPEC §9.2; review)
+        repeat(abs(moved.characters) + abs(moved.lines)) { feedback.tick() }
+        val meta = if (selecting) KeyEvent.META_SHIFT_ON else 0
+        if (moved.lines != 0) arrows(if (moved.lines > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, abs(moved.lines), meta)
+        if (moved.characters != 0) moveCharacters(moved, meta)
+    }
+
+    private fun moveCharacters(moved: Steps, meta: Int) {
+        val around = if (field.raw || cursor < 0 || pendingKeys > 0) null else target.around(MOVE_CONTEXT)
+        val index = around?.let { cursor - it.offset }
+        if (around == null || index == null || index < 0 || index > around.text.length) {
+            // The app doesn't report its text, or arrow keys moved the cursor where it hasn't said yet: its own arrow keys
+            arrows(if (moved.characters > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT, abs(moved.characters), meta)
+            return
+        }
+        cursor = around.offset + TextRules.moveByGraphemes(around.text, index, moved.characters)
+        if (!selecting) anchor = cursor
+        target.select(anchor, cursor)
+        selectionStart = minOf(anchor, cursor)
+        selectionEnd = maxOf(anchor, cursor)
+    }
+
+    private fun arrows(code: Int, count: Int, meta: Int) {
+        repeat(count) { target.key(code, meta) }
+        pendingKeys += count
+    }
+
+    // Panels
+
+    private fun showPanel(kind: PanelKind) {
+        lettersAfterSpace = false
+        if (kind == panel) return
+        panel = kind
+        pressed.clear()
+        build()
+    }
+
+    private fun build() {
+        builtUpper = shift.upper
+        rows = Panels.build(
+            PanelInput(
+                kind = panel,
+                layout = keyboard.layout,
+                field = field,
+                upper = builtUpper,
+                numberRow = settings.numberRow,
+                hints = settings.hints,
+                languageKey = false,
+                locale = keyboard.locale,
+                extras = store.extras,
+                fromKeypad = fromKeypad,
+            ),
+        )
+        place()
+    }
+
+    private fun place() {
+        val measures = measures
+        geometry = if (width > 0f && measures != null) Geometry.place(rows, width, measures.metrics) else null
+    }
+
+    private fun shiftChanged() {
+        shiftMode = if (shift.mode == ShiftMode.OFF && shift.upper) ShiftMode.ONCE else shift.mode
+        if (shift.upper != builtUpper) build()
+    }
+
+    /** Automatic capitals for the cursor's place (SPEC §3.3); the app is asked for its text only where the field wants capitals. */
+    private fun updateCapitals() {
+        val capital = TextRules.wantsCapitals(field, settings.autoCapitals) && TextRules.capitalize(target.before(CONTEXT), field, settings.autoCapitals)
+        shift.automatic(capital)
+        shiftChanged()
+    }
+
+    private fun previewFor(box: KeyBox): Preview? {
+        // Not in passwords (Android's Show passwords setting can't be read without a deprecated API), not for function keys, not on the trackpad (SPEC §3.5)
+        if (!settings.keyPreview || field.password || trackpad || box.key.kind != KeyKind.CHAR) return null
+        val text = if (box.key.cased) Casing.apply(box.key.text, shift.upper, keyboard.locale) else box.key.text
+        return Preview(box, text)
+    }
+
+    private fun touchConfig(): TouchConfig {
+        val measures = measures
+        return TouchConfig(
+            longPressMs = settings.longPressMs,
+            slop = measures?.slop ?: 0f,
+            deadZone = measures?.deadZone ?: 0f,
+            slideThreshold = slideThreshold(),
+            cancelBelow = measures?.popup?.cellHeight ?: 0f,
+        )
+    }
+
+    /** Half the letters' pitch (SPEC §8.5): a press that moves this far follows the finger to the next key. */
+    private fun slideThreshold(): Float {
+        val metrics = measures?.metrics ?: return 0f
+        val columns = keyboard.layout.rows.maxOfOrNull { row -> row.sumOf { it.width.toDouble() } }?.toFloat()?.takeIf { it > 0f } ?: return 0f
+        return (width - 2 * metrics.sidePadding) / columns / 2
+    }
+
+    companion object {
+        /** A second space within this types a period (AOSP's timeout). */
+        const val DOUBLE_SPACE_MS = 1100L
+
+        /** Characters read before the cursor for capitals, the double space and Delete: enough for an emoji with its modifiers. */
+        private const val CONTEXT = 48
+
+        /** For Delete's whole words. */
+        private const val WORD_CONTEXT = 64
+
+        /** Characters read each side for the trackpad's steps. */
+        private const val MOVE_CONTEXT = 64
+    }
+}

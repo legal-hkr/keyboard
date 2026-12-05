@@ -1,6 +1,7 @@
 package sh.hnet.keyboard.input
 
 import java.text.BreakIterator
+import kotlin.math.abs
 
 /**
  * Rules over the text around the cursor, pure so they are tested without an editor: automatic capitals (SPEC §3.3), the double space's period (§3.9), what Delete removes (§3.10) and which characters belong to the word being typed.
@@ -19,9 +20,8 @@ object TextRules {
      * Whether Shift goes to Once before the next letter. Only where the field asks for capitals (its `CAP_*` flags, as Android's own rules read them) and the setting is on; never in URL, e-mail or password fields. [before] is the text before the cursor (a few dozen characters are enough), null when the editor doesn't say.
      */
     fun capitalize(before: CharSequence?, field: Field, setting: Boolean): Boolean {
-        if (!setting || !field.text || field.url || field.email || field.password) return false
+        if (!wantsCapitals(field, setting)) return false
         if (field.capCharacters) return true
-        if (!field.capWords && !field.capSentences) return false
         // Unknown text: the field's start is the likely case (a new, empty field)
         if (before == null) return true
         var i = before.length
@@ -37,6 +37,10 @@ object TextRules {
         while (i > 0 && before[i - 1] in CLOSERS) i--
         return i > 0 && before[i - 1] in SENTENCE_END
     }
+
+    /** Whether automatic capitals can apply in [field] at all, before any text is read (asking the app for text costs a call to it). */
+    fun wantsCapitals(field: Field, setting: Boolean): Boolean =
+        setting && field.text && !field.url && !field.email && !field.password && (field.capCharacters || field.capWords || field.capSentences)
 
     /**
      * Whether a space typed now becomes ". " (SPEC §3.9): the character before the cursor is a space this keyboard just typed, after a word (a letter or digit, or a closing mark after one), and the field is plain text.
@@ -84,5 +88,20 @@ object TextRules {
         if (text.all { isWordChar(it) }) return true
         // An apostrophe inside a word stays in it; at its start it's punctuation
         return word.isNotEmpty() && text.length == 1 && text[0] in APOSTROPHES
+    }
+
+    /** Where the cursor at [index] in [text] lands after [count] characters as people see them (negative: back), stopping at the text's ends; never inside an emoji or a letter with its accents (SPEC §9.2). */
+    fun moveByGraphemes(text: CharSequence, index: Int, count: Int): Int {
+        val string = text.toString()
+        val iterator = BreakIterator.getCharacterInstance()
+        iterator.setText(string)
+        var at = index.coerceIn(0, string.length)
+        if (!iterator.isBoundary(at)) at = iterator.preceding(at).coerceAtLeast(0)
+        repeat(abs(count)) {
+            val next = if (count > 0) iterator.following(at) else iterator.preceding(at)
+            if (next == BreakIterator.DONE) return at
+            at = next
+        }
+        return at
     }
 }

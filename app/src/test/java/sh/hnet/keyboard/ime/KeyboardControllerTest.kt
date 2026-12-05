@@ -1,0 +1,470 @@
+package sh.hnet.keyboard.ime
+
+import android.text.InputType
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import sh.hnet.keyboard.input.Field
+import sh.hnet.keyboard.input.Privacy
+import sh.hnet.keyboard.input.ShiftMode
+import sh.hnet.keyboard.layout.BubbleMetrics
+import sh.hnet.keyboard.layout.Fixtures
+import sh.hnet.keyboard.layout.KeyBox
+import sh.hnet.keyboard.layout.KeyKind
+import sh.hnet.keyboard.layout.PanelKind
+import sh.hnet.keyboard.layout.PopupMetrics
+
+/** A field the controller types into: its text and selection, and the keys and actions it was sent. */
+private class FakeField(text: String = "") : TextTarget {
+    val text = StringBuilder(text)
+    var start = text.length
+    var end = text.length
+    val keys = mutableListOf<Int>()
+    val actions = mutableListOf<Int>()
+    var enters = 0
+    var reportsText = true
+
+    override fun before(length: Int): CharSequence? = if (reportsText) text.substring(maxOf(0, start - length), start) else null
+
+    override fun around(length: Int): Around? {
+        if (!reportsText) return null
+        val from = maxOf(0, start - length)
+        return Around(text.substring(from, minOf(text.length, end + length)), from)
+    }
+
+    override fun commit(text: String) {
+        this.text.replace(start, end, text)
+        start += text.length
+        end = start
+    }
+
+    override fun deleteBefore(length: Int) {
+        text.delete(start - length, start)
+        start -= length
+        end = start
+    }
+
+    override fun key(code: Int, meta: Int) {
+        keys += code
+        if (code == KeyEvent.KEYCODE_DEL && start > 0 && start == end) deleteBefore(1)
+    }
+
+    override fun keyChars(text: String) = commit(text)
+
+    override fun enter() {
+        enters++
+    }
+
+    override fun action(id: Int) {
+        actions += id
+    }
+
+    override fun select(start: Int, end: Int) {
+        this.start = minOf(start, end)
+        this.end = maxOf(start, end)
+    }
+
+    override fun batch(block: () -> Unit) = block()
+}
+
+/** At 1 px per dp on a 360 dp phone, the default height, a 300 ms long press. */
+class KeyboardControllerTest {
+    private val field = FakeField()
+    private var now = 0L
+    private var ticks = 0
+    private val feedback = object : Feedback {
+        override fun keyDown() = Unit
+
+        override fun longPress() = Unit
+
+        override fun tick() {
+            ticks++
+        }
+    }
+    private val controller = KeyboardController(field, feedback, Fixtures.store, Fixtures.store.keyboardFor("pl"), { now })
+    private var pointer = 0L
+
+    init {
+        controller.resize(360f, MEASURES)
+    }
+
+    private fun start(inputType: Int = TEXT, imeOptions: Int = 0) {
+        controller.start(Field.of(inputType, imeOptions), field.start, field.end)
+    }
+
+    private fun box(text: String): KeyBox = controller.geometry!!.keys.first { it.key.text.equals(text, ignoreCase = true) && it.key.kind == KeyKind.CHAR }
+
+    private fun box(kind: KeyKind): KeyBox = controller.geometry!!.keys.first { it.key.kind == kind }
+
+    /** A tap: down and, 50 ms later, up. */
+    private fun tap(box: KeyBox) {
+        val id = ++pointer
+        controller.down(id, box.touch.centerX, box.touch.centerY, now)
+        now += 50
+        controller.up(id, now)
+        now += 100
+    }
+
+    /** A finger dragged by [dx], [dy] in steps of 5 px every 50 ms (slow travel: a character per 10 px). */
+    private fun drag(id: Long, from: KeyBox, dx: Float, dy: Float = 0f, already: Float = 0f) {
+        val count = (maxOf(abs(dx), abs(dy)) / 5f).toInt()
+        for (i in 1..count) {
+            now += 50
+            controller.move(id, from.touch.centerX + already + dx * i / count, from.touch.centerY + dy * i / count, now)
+        }
+    }
+
+    private fun type(text: String) = text.forEach { c -> if (c == ' ') tap(box(KeyKind.SPACE)) else tap(box(c.toString())) }
+
+    @Test
+    fun `a sentence starts with a capital where the field asks`() {
+        start()
+        assertEquals(ShiftMode.ONCE, controller.shiftMode)
+        type("ala ma")
+        assertEquals("Ala ma", field.text.toString())
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+    }
+
+    @Test
+    fun `no capitals where the field doesn't ask, or with the setting off`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        type("ala")
+        assertEquals("ala", field.text.toString())
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start()
+        type(" ok")
+        assertEquals("ala ok", field.text.toString())
+    }
+
+    @Test
+    fun `rolling into the second letter keeps only the first a capital`() {
+        start()
+        val t = box("t")
+        val h = box("h")
+        controller.down(1, t.touch.centerX, t.touch.centerY, 0)
+        controller.down(2, h.touch.centerX, h.touch.centerY, 30)
+        controller.up(1, 60)
+        controller.up(2, 90)
+        assertEquals("Th", field.text.toString())
+    }
+
+    @Test
+    fun `two spaces soon after a word type a period and a capital follows`() {
+        start()
+        type("tak")
+        tap(box(KeyKind.SPACE))
+        tap(box(KeyKind.SPACE))
+        assertEquals("Tak. ", field.text.toString())
+        assertEquals(ShiftMode.ONCE, controller.shiftMode)
+    }
+
+    @Test
+    fun `two spaces far apart stay two spaces`() {
+        start()
+        type("tak ")
+        now += KeyboardController.DOUBLE_SPACE_MS + 1
+        tap(box(KeyKind.SPACE))
+        assertEquals("Tak  ", field.text.toString())
+    }
+
+    @Test
+    fun `Delete removes a whole emoji, or the selection`() {
+        field.commit("a👍🏽")
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.DELETE))
+        assertEquals("a", field.text.toString())
+        field.commit("bcd")
+        field.select(1, 3)
+        controller.selectionChanged(1, 3)
+        tap(box(KeyKind.DELETE))
+        assertEquals("ad", field.text.toString())
+    }
+
+    @Test
+    fun `Delete sends the key where the app gives no text`() {
+        field.reportsText = false
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.DELETE))
+        assertEquals(listOf(KeyEvent.KEYCODE_DEL), field.keys)
+    }
+
+    @Test
+    fun `a symbol and a space bring the letters back, digits don't`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.SYMBOLS))
+        assertEquals(PanelKind.SYMBOLS, controller.panel)
+        tap(box("1"))
+        tap(box(KeyKind.SPACE))
+        assertEquals(PanelKind.SYMBOLS, controller.panel)
+        tap(box("!"))
+        tap(box(KeyKind.SPACE))
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        assertEquals("1 ! ", field.text.toString())
+    }
+
+    @Test
+    fun `a slide from the symbols key types the symbol and comes back`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        val symbols = box(KeyKind.SYMBOLS)
+        controller.down(1, symbols.touch.centerX, symbols.touch.centerY, 0)
+        controller.move(1, symbols.touch.centerX, symbols.touch.centerY - 20f, 20)
+        assertEquals(PanelKind.SYMBOLS, controller.panel)
+        val at = box("@")
+        controller.move(1, at.touch.centerX, at.touch.centerY, 40)
+        controller.up(1, 60)
+        assertEquals("@", field.text.toString())
+        assertEquals(PanelKind.LETTERS, controller.panel)
+    }
+
+    @Test
+    fun `the action key performs the field's action, or types a new line`() {
+        start(InputType.TYPE_CLASS_TEXT, EditorInfo.IME_ACTION_SEND)
+        tap(box(KeyKind.ACTION))
+        assertEquals(listOf(EditorInfo.IME_ACTION_SEND), field.actions)
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        tap(box(KeyKind.ACTION))
+        assertEquals("\n", field.text.toString())
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.ACTION))
+        assertEquals(1, field.enters)
+    }
+
+    @Test
+    fun `a held action key types a new line where the field wants Send`() {
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, EditorInfo.IME_ACTION_SEND)
+        val action = box(KeyKind.ACTION)
+        controller.down(1, action.touch.centerX, action.touch.centerY, 0)
+        controller.tick(300)
+        assertNotNull(controller.popup)
+        controller.up(1, 400)
+        assertEquals("\n", field.text.toString())
+        assertTrue(field.actions.isEmpty())
+    }
+
+    @Test
+    fun `a held letter types its first choice on release`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        val e = box("e")
+        controller.down(1, e.touch.centerX, e.touch.centerY, 0)
+        controller.tick(300)
+        assertNull(controller.preview)
+        controller.up(1, 400)
+        assertEquals("ę", field.text.toString())
+        assertNull(controller.popup)
+    }
+
+    @Test
+    fun `a number field shows its keypad, a date field's letters lead back to it`() {
+        start(InputType.TYPE_CLASS_NUMBER)
+        assertEquals(PanelKind.KEYPAD, controller.panel)
+        start(InputType.TYPE_CLASS_DATETIME)
+        tap(box(KeyKind.LETTERS))
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        tap(box(KeyKind.SYMBOLS))
+        assertEquals(PanelKind.KEYPAD, controller.panel)
+    }
+
+    @Test
+    fun `a terminal gets key events`() {
+        start(InputType.TYPE_NULL)
+        type("ls")
+        tap(box(KeyKind.DELETE))
+        tap(box(KeyKind.ACTION))
+        assertEquals("l", field.text.toString())
+        assertEquals(listOf(KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_ENTER), field.keys)
+    }
+
+    @Test
+    fun `the held space bar moves the cursor by characters, a second finger selects`() {
+        field.commit("abcdef")
+        start(InputType.TYPE_CLASS_TEXT)
+        val space = box(KeyKind.SPACE)
+        controller.down(1, space.touch.centerX, space.touch.centerY, now)
+        now += 300
+        controller.tick(now)
+        assertTrue(controller.trackpad)
+        drag(1, space, -30f)
+        assertEquals(3, field.start)
+        assertTrue(ticks > 0)
+        controller.down(2, 20f, 20f, now)
+        drag(1, space, -20f, already = -30f)
+        assertEquals(1, field.start)
+        assertEquals(3, field.end)
+        controller.up(2, now)
+        controller.up(1, now)
+        assertFalse(controller.trackpad)
+        assertEquals("abcdef", field.text.toString())
+    }
+
+    @Test
+    fun `the trackpad uses arrow keys where the app gives no text, and lines always`() {
+        field.commit("abc")
+        field.reportsText = false
+        start(InputType.TYPE_CLASS_TEXT)
+        val space = box(KeyKind.SPACE)
+        controller.down(1, space.touch.centerX, space.touch.centerY, now)
+        drag(1, space, -20f)
+        drag(1, space, 0f, -30f, already = -20f)
+        controller.up(1, now)
+        assertTrue(KeyEvent.KEYCODE_DPAD_LEFT in field.keys)
+        assertTrue(KeyEvent.KEYCODE_DPAD_UP in field.keys)
+        assertTrue(field.keys.all { it == KeyEvent.KEYCODE_DPAD_LEFT || it == KeyEvent.KEYCODE_DPAD_UP })
+    }
+
+    @Test
+    fun `Shift held while typing gives capitals and turns off`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        val shift = box(KeyKind.SHIFT)
+        controller.down(100, shift.touch.centerX, shift.touch.centerY, now)
+        assertEquals(ShiftMode.ONCE, controller.shiftMode)
+        tap(box("a"))
+        tap(box("b"))
+        controller.up(100, now)
+        tap(box("c"))
+        assertEquals("ABc", field.text.toString())
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+    }
+
+    @Test
+    fun `the preview shows what will be typed, never in a password`() {
+        start()
+        val a = box("a")
+        controller.down(1, a.touch.centerX, a.touch.centerY, 0)
+        assertEquals("A", controller.preview?.text)
+        controller.up(1, 50)
+        val shown = controller.preview!!
+        assertFalse(shown.held)
+        controller.dropPreview(shown)
+        assertNull(controller.preview)
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        controller.down(2, a.touch.centerX, a.touch.centerY, 100)
+        assertNull(controller.preview)
+    }
+
+    @Test
+    fun `the space bar says why nothing is learned`() {
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        assertEquals(Privacy.PASSWORD, controller.privacy)
+        controller.locked = true
+        start(InputType.TYPE_CLASS_TEXT)
+        assertEquals(Privacy.LOCKED, controller.privacy)
+        start(InputType.TYPE_CLASS_TEXT, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+        assertEquals(Privacy.NO_LEARNING, controller.privacy)
+    }
+
+    @Test
+    fun `a field going away drops the gesture, nothing typed`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        val a = box("a")
+        controller.down(1, a.touch.centerX, a.touch.centerY, 0)
+        controller.finish()
+        controller.up(1, 50)
+        assertEquals("", field.text.toString())
+        assertTrue(controller.pressed.isEmpty())
+    }
+
+    @Test
+    fun `the same field restarted by its app keeps Caps lock and the symbols`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.SHIFT))
+        tap(box(KeyKind.SHIFT))
+        assertEquals(ShiftMode.LOCKED, controller.shiftMode)
+        tap(box(KeyKind.SYMBOLS))
+        controller.start(Field.of(InputType.TYPE_CLASS_TEXT, 0), field.start, field.end, restarting = true)
+        assertEquals(PanelKind.SYMBOLS, controller.panel)
+        assertEquals(ShiftMode.LOCKED, controller.shiftMode)
+        controller.start(Field.of(InputType.TYPE_CLASS_NUMBER, 0), field.start, field.end, restarting = true)
+        assertEquals(PanelKind.KEYPAD, controller.panel)
+    }
+
+    @Test
+    fun `Shift turned off stays off when the app reports the same place again`() {
+        start()
+        type("hi.")
+        tap(box(KeyKind.SPACE))
+        assertEquals(ShiftMode.ONCE, controller.shiftMode)
+        tap(box(KeyKind.SHIFT))
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+        // The report of the space arrives late
+        controller.selectionChanged(field.start, field.end)
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+    }
+
+    @Test
+    fun `Delete right after typing over a selection deletes what was typed`() {
+        field.commit("abcd")
+        start(InputType.TYPE_CLASS_TEXT)
+        field.select(1, 3)
+        controller.selectionChanged(1, 3)
+        tap(box("x"))
+        // No report from the app yet
+        tap(box(KeyKind.DELETE))
+        assertEquals("ad", field.text.toString())
+    }
+
+    @Test
+    fun `a space after the cursor moved elsewhere is not a double space`() {
+        field.commit("word ")
+        start(InputType.TYPE_CLASS_TEXT)
+        type("hi ")
+        field.select(5, 5)
+        controller.selectionChanged(5, 5)
+        tap(box(KeyKind.SPACE))
+        assertEquals("word  hi ", field.text.toString())
+    }
+
+    @Test
+    fun `the trackpad ignores its own late reports and sets Shift where it ends`() {
+        field.commit("Tak. ab")
+        start()
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+        val space = box(KeyKind.SPACE)
+        controller.down(1, space.touch.centerX, space.touch.centerY, now)
+        now += 300
+        controller.tick(now)
+        drag(1, space, -10f)
+        assertEquals(6, field.start)
+        // The report of an older move comes in: the cursor isn't put back
+        controller.selectionChanged(7, 7)
+        drag(1, space, -10f, already = -10f)
+        assertEquals(5, field.start)
+        controller.up(1, now)
+        assertEquals(ShiftMode.ONCE, controller.shiftMode)
+    }
+
+    @Test
+    fun `a popup cell is as wide as its word`() {
+        start(InputType.TYPE_CLASS_PHONE)
+        controller.labelWidth = { if (it == "@wait") 60f else 0f }
+        val pause = box(KeyKind.PAUSE)
+        val layout = controller.popup(pause)!!
+        assertEquals(76f, layout.cells[0][0].width, 0.01f)
+    }
+
+    private companion object {
+        const val TEXT = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+
+        val MEASURES = Measures(
+            metrics = Fixtures.METRICS,
+            popup = PopupMetrics(cellHeight = 48f, padding = 4f, gap = 2f, margin = 4f),
+            cell = 36f,
+            wideCell = 44f,
+            bubble = BubbleMetrics(width = 56f, height = 72f, gap = 2f, margin = 4f),
+            slop = 8f,
+            deadZone = 18f,
+            keysTop = 72f,
+            labelPadding = 16f,
+            slowPerCharacter = 10f,
+            fastPerCharacter = 4f,
+            perLine = 28f,
+            slowSpeed = 0.3f,
+            fastSpeed = 1.5f,
+        )
+    }
+}

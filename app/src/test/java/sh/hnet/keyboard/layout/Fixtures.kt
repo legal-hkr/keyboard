@@ -6,11 +6,11 @@ import sh.hnet.keyboard.input.Field
 
 /** The shipped layout files, read from the sources (tests run in the app module's directory). */
 object Fixtures {
-    fun layout(id: String): LayoutSpec = LayoutParser.parse(File("src/main/assets/layouts/$id.json").readText())
+    val store = LayoutStore { File("src/main/assets/layouts/$it").readText() }
 
-    val extras: Map<String, LayoutSpec> by lazy {
-        listOf("symbols", "symbols_more", "number", "phone", "datetime", "pin").associateWith { layout(it) }
-    }
+    fun layout(id: String): LayoutSpec = store.layout(id)
+
+    val extras: Map<String, LayoutSpec> get() = store.extras
 
     fun input(
         kind: PanelKind = PanelKind.LETTERS,

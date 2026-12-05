@@ -109,9 +109,9 @@ class PopupLayout(val popup: Popup, val container: Box, val cells: List<List<Box
 
     companion object {
         /**
-         * Lays [popup] out over [anchor] (the pressed key's shape) in a window [windowWidth] wide. [cellWidth] gives a row's cell width (36 dp, the domains' 44, a language list's longest name); rows are as wide as their cells.
+         * Lays [popup] out over [anchor] (the pressed key's shape) in a window [windowWidth] wide whose top is at [windowTop] (the keys area's coordinates reach up over the strip and the preview zone). [cellWidth] gives a row's cell width (36 dp, the domains' 44, a language list's longest name); rows are as wide as their cells.
          */
-        fun place(popup: Popup, anchor: Box, windowWidth: Float, metrics: PopupMetrics, cellWidth: (List<PopupCell>) -> Float): PopupLayout? {
+        fun place(popup: Popup, anchor: Box, windowWidth: Float, metrics: PopupMetrics, windowTop: Float = 0f, cellWidth: (List<PopupCell>) -> Float): PopupLayout? {
             // Empty rows are left out of the layout and of the choices alike, so a cell's (row, column) names its choice (review)
             val rows = popup.rows.filter { it.isNotEmpty() }
             if (rows.isEmpty()) return null
@@ -140,12 +140,25 @@ class PopupLayout(val popup: Popup, val container: Box, val cells: List<List<Box
                 right > windowWidth - metrics.margin -> windowWidth - metrics.margin - right
                 else -> 0f
             }
-            val dy = if (top < 0f) -top else 0f
+            val dy = if (top < windowTop) windowTop - top else 0f
             return PopupLayout(
                 Popup(rows, popup.vertical),
                 Box(left + dx, top + dy, right + dx, bottom + dy),
                 placed.map { row -> row.map { it.offset(dx, dy) } },
             )
         }
+    }
+}
+
+/** The key preview's bubble (SPEC §3.5): its size, its distance above the key and from the window's sides. */
+data class BubbleMetrics(val width: Float, val height: Float, val gap: Float, val margin: Float)
+
+/** Where the key preview's bubble goes (SPEC §3.5). Pure. */
+object Bubble {
+    /** Centered over [anchor] (the key's shape), its bottom [BubbleMetrics.gap] above the key's top; shifted inward to stay [BubbleMetrics.margin] inside a window [windowWidth] wide, and down to stay below its top at [windowTop] (landscape's shorter strip). */
+    fun place(anchor: Box, windowWidth: Float, metrics: BubbleMetrics, windowTop: Float = 0f): Box {
+        val left = (anchor.centerX - metrics.width / 2).coerceIn(metrics.margin, (windowWidth - metrics.margin - metrics.width).coerceAtLeast(metrics.margin))
+        val top = (anchor.top - metrics.gap - metrics.height).coerceAtLeast(windowTop)
+        return Box(left, top, left + metrics.width, top + metrics.height)
     }
 }
