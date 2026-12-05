@@ -28,8 +28,8 @@ data class Metrics(
     val gapY: Float,
 )
 
-/** Rows placed side by side with other blocks (the split keyboard's halves, the one-handed keys, SPEC §10): [left] and [width] in the keys area. */
-data class Block(val rows: List<PanelRow>, val left: Float, val width: Float)
+/** Rows placed side by side with other blocks (the split keyboard's halves, the one-handed keys, SPEC §10): [left] and [width] in the keys area. The outer keys' touch cells reach out to [touchLeft] and [touchRight] (a split half's to the screen's side). */
+data class Block(val rows: List<PanelRow>, val left: Float, val width: Float, val touchLeft: Float = left, val touchRight: Float = left + width)
 
 /** Every key's place, and the keys area's size. */
 class KeyGeometry(val keys: List<KeyBox>, val width: Float, val height: Float) {
@@ -52,13 +52,13 @@ object Geometry {
         val keys = mutableListOf<KeyBox>()
         for (block in blocks) {
             val inner = block.width - 2 * metrics.sidePadding
-            val shared = block.rows.filter { !it.stretch }.maxOfOrNull { row -> row.keys.sumOf { it.width.toDouble() }.toFloat() }
+            val shared = block.rows.filter { !it.stretch }.maxOfOrNull { row -> (row.start ?: 0f) + row.keys.sumOf { it.width.toDouble() }.toFloat() }
                 ?: block.rows.maxOfOrNull { row -> row.keys.sumOf { it.width.toDouble() }.toFloat() } ?: 1f
             block.rows.forEachIndexed { index, row ->
                 val units = row.keys.sumOf { it.width.toDouble() }.toFloat()
                 if (units <= 0f) return@forEachIndexed
                 val pitch = if (row.stretch) inner / units else inner / shared
-                var x = block.left + metrics.sidePadding + (inner - units * pitch) / 2
+                var x = block.left + metrics.sidePadding + (row.start?.takeIf { !row.stretch }?.times(pitch) ?: ((inner - units * pitch) / 2))
                 val top = tops[index]
                 val bottom = top + heights[index]
                 val touchTop = if (index == 0) 0f else top
@@ -67,8 +67,8 @@ object Geometry {
                 val visualTop = top + (heights[index] - visualHeight) / 2
                 row.keys.forEachIndexed { column, key ->
                     val cellWidth = key.width * pitch
-                    val touchLeft = if (column == 0) block.left else x
-                    val touchRight = if (column == row.keys.lastIndex) block.left + block.width else x + cellWidth
+                    val touchLeft = if (column == 0) block.touchLeft else x
+                    val touchRight = if (column == row.keys.lastIndex) block.touchRight else x + cellWidth
                     keys += KeyBox(
                         key,
                         Box(touchLeft, touchTop, touchRight, touchBottom),
@@ -83,6 +83,59 @@ object Geometry {
 
     /** One block over the whole width. */
     fun place(rows: List<PanelRow>, width: Float, metrics: Metrics): KeyGeometry = placeBlocks(listOf(Block(rows, 0f, width)), width, metrics)
+}
+
+/**
+ * The split keyboard's halves (SPEC §10.2): each key goes to the half its center is in, the rows keeping their stagger ([PanelRow.start]); the bottom row's space bar is cut in two, 3 pitches on the left and 2.5 on the right, the keys before it on the left and after it on the right. Both halves' space bars are the same key and act as one. Pure.
+ */
+object Split {
+    fun halves(rows: List<PanelRow>): Pair<List<PanelRow>, List<PanelRow>> {
+        val shared = rows.filter { !it.stretch }.maxOfOrNull { units(it) } ?: 0f
+        val middle = shared / 2
+        val left = mutableListOf<PanelRow>()
+        val right = mutableListOf<Pair<PanelRow, Float>>()
+        for (row in rows) {
+            if (row.stretch) {
+                val space = row.keys.indexOfFirst { it.kind == KeyKind.SPACE }
+                if (space < 0) {
+                    left += row
+                    right += row to 0f
+                } else {
+                    left += row.copy(keys = row.keys.subList(0, space) + row.keys[space].copy(width = LEFT_SPACE))
+                    right += row.copy(keys = listOf(row.keys[space].copy(width = RIGHT_SPACE)) + row.keys.subList(space + 1, row.keys.size)) to 0f
+                }
+                continue
+            }
+            val offset = (shared - units(row)) / 2
+            var x = offset
+            val leftKeys = mutableListOf<Key>()
+            val rightKeys = mutableListOf<Key>()
+            var rightStart = Float.NaN
+            for (key in row.keys) {
+                if (x + key.width / 2 <= middle + EPSILON) {
+                    leftKeys += key
+                } else {
+                    if (rightStart.isNaN()) rightStart = x
+                    rightKeys += key
+                }
+                x += key.width
+            }
+            left += row.copy(keys = leftKeys, start = offset)
+            right += row.copy(keys = rightKeys) to (if (rightStart.isNaN()) shared else rightStart)
+        }
+        // The right half starts where its leftmost row does
+        val origin = right.filter { !it.first.stretch }.minOfOrNull { it.second } ?: 0f
+        return left to right.map { (row, start) -> if (row.stretch) row else row.copy(start = start - origin) }
+    }
+
+    /** A half's width in pitches: its widest row with its start. */
+    fun units(rows: List<PanelRow>): Float = rows.filter { !it.stretch }.maxOfOrNull { (it.start ?: 0f) + units(it) } ?: 0f
+
+    private fun units(row: PanelRow): Float = row.keys.sumOf { it.width.toDouble() }.toFloat()
+
+    private const val LEFT_SPACE = 3f
+    private const val RIGHT_SPACE = 2.5f
+    private const val EPSILON = 0.001f
 }
 
 /** A popup's measures in pixels (SPEC §3.4): cells, the container's inner padding, its distance from the key and from the window's edges. */

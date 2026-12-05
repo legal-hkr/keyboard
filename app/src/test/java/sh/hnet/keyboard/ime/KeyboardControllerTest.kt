@@ -11,6 +11,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.hnet.keyboard.OneHanded
+import sh.hnet.keyboard.Side
 import sh.hnet.keyboard.input.Field
 import sh.hnet.keyboard.input.Privacy
 import sh.hnet.keyboard.input.ShiftMode
@@ -558,6 +560,71 @@ class KeyboardControllerTest {
         assertEquals(PanelKind.LETTERS, controller.panel)
     }
 
+    @Test
+    fun `one-handed keys sit at their side with the free column beside them, and are kept`() {
+        var kept: OneHanded? = null
+        controller.onOneHanded = { kept = it }
+        start(InputType.TYPE_CLASS_TEXT)
+        controller.toggleOneHanded()
+        assertEquals(OneHanded(on = true, side = Side.RIGHT), kept)
+        val keys = controller.geometry!!.keys
+        assertEquals(60f, keys.minOf { it.touch.left }, 0.01f)
+        assertEquals(0f..60f, controller.sideColumn)
+        controller.switchSide()
+        assertEquals(Side.LEFT, kept?.side)
+        assertEquals(300f, controller.geometry!!.keys.maxOf { it.touch.right }, 0.01f)
+        controller.fullWidth()
+        assertEquals(OneHanded(on = false, side = Side.LEFT), kept)
+        assertNull(controller.sideColumn)
+        assertEquals(360f, controller.geometry!!.keys.maxOf { it.touch.right }, 0.01f)
+    }
+
+    @Test
+    fun `the editing panel is mirrored for the left hand`() {
+        controller.restore(OneHanded(on = true, side = Side.LEFT))
+        start(InputType.TYPE_CLASS_TEXT)
+        controller.toggleEditing()
+        assertEquals(KeyKind.EDIT, controller.rows.last().keys.first().kind)
+        assertEquals(KeyKind.LETTERS, controller.rows.last().keys.last().kind)
+    }
+
+    @Test
+    fun `a large screen splits the letters, centers a keypad and has no one-handed mode`() {
+        controller.restore(OneHanded(on = true))
+        controller.resize(840f, MEASURES.copy(largeScreen = true))
+        start(InputType.TYPE_CLASS_TEXT)
+        assertNull(controller.sideColumn)
+        assertNull(controller.hit(420f, 100f))
+        assertEquals(2, controller.geometry!!.keys.count { it.key.kind == KeyKind.SPACE })
+        start(InputType.TYPE_CLASS_NUMBER)
+        val keys = controller.geometry!!.keys
+        assertEquals(120f, keys.minOf { it.touch.left }, 0.01f)
+        assertEquals(720f, keys.maxOf { it.touch.right }, 0.01f)
+    }
+
+    @Test
+    fun `split halves fit a screen just 600 wide with a gap, and reach its sides`() {
+        controller.resize(600f, MEASURES.copy(largeScreen = true))
+        start(InputType.TYPE_CLASS_TEXT)
+        val keys = controller.geometry!!.keys
+        val t = keys.first { it.key.text == "t" }
+        val y = keys.first { it.key.text == "y" }
+        assertTrue(y.visual.left - t.visual.right >= 56f)
+        assertEquals("q", controller.hit(1f, t.touch.centerY)?.key?.text)
+        assertEquals("p", controller.hit(599f, t.touch.centerY)?.key?.text)
+    }
+
+    @Test
+    fun `the editing panel follows a fold and is mirrored again on the phone screen`() {
+        controller.restore(OneHanded(on = true, side = Side.LEFT))
+        start(InputType.TYPE_CLASS_TEXT)
+        controller.toggleEditing()
+        controller.resize(840f, MEASURES.copy(largeScreen = true))
+        assertEquals(KeyKind.LETTERS, controller.rows.last().keys.first().kind)
+        controller.resize(360f, MEASURES)
+        assertEquals(KeyKind.LETTERS, controller.rows.last().keys.last().kind)
+    }
+
     private companion object {
         const val TEXT = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 
@@ -576,6 +643,11 @@ class KeyboardControllerTest {
             perLine = 28f,
             slowSpeed = 0.3f,
             fastSpeed = 1.5f,
+            largeScreen = false,
+            oneHandedWidth = 300f,
+            splitPitch = 56f,
+            splitMargin = 8f,
+            centeredWidth = 600f,
         )
     }
 }

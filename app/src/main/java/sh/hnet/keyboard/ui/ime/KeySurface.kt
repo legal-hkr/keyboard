@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import sh.hnet.keyboard.R
+import sh.hnet.keyboard.Side
 import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.ime.Measures
 import sh.hnet.keyboard.ime.OpenPopup
@@ -72,6 +75,7 @@ import sh.hnet.keyboard.layout.KeyStyle
 import sh.hnet.keyboard.layout.LabelSize
 import sh.hnet.keyboard.layout.Panels
 import sh.hnet.keyboard.layout.PopupCell
+import sh.hnet.keyboard.ui.components.TooltipFilledTonalIconButton
 
 /**
  * The keys area (SPEC §1.4, §3): one pointer handler owns it all and hands every touch to the controller; the keys are drawn at their places with M3's roles, shapes and motion, then the key preview and the long-press popup over them, rising over the strip where they need to.
@@ -98,11 +102,18 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
                 controller.resize(it.width.toFloat(), measures)
             }
             .pointerInput(controller) {
+                // Fingers that came down on no key (the one-handed column, the split's gap) are left to what is there (its buttons); the others are taken in the first pass, before the buttons see them (a second finger on the trackpad; review)
+                val elsewhere = mutableSetOf<Long>()
                 awaitPointerEventScope {
                     while (true) {
-                        val event = awaitPointerEvent()
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
                         for (change in event.changes) {
                             val id = change.id.value
+                            if (change.changedToDownIgnoreConsumed() && !controller.trackpad && controller.hit(change.position.x, change.position.y) == null) elsewhere += id
+                            if (id in elsewhere) {
+                                if (change.changedToUpIgnoreConsumed()) elsewhere -= id
+                                continue
+                            }
                             when {
                                 change.changedToDownIgnoreConsumed() -> controller.down(id, change.position.x, change.position.y, change.uptimeMillis)
                                 // Compose's cancel arrives as every finger lifting, already consumed: nothing is typed (SPEC §20)
@@ -147,6 +158,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
                 }
             }
         }
+        controller.sideColumn?.let { SideButtons(controller, it) }
         controller.preview?.let { PreviewBubble(controller, it, measures, geometry.width) }
         controller.popup?.let { PopupView(it, measures, geometry.width) }
     }
@@ -156,6 +168,29 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
         deadline ?: return@LaunchedEffect
         while (SystemClock.uptimeMillis() < deadline) delay(deadline - SystemClock.uptimeMillis())
         controller.tick(SystemClock.uptimeMillis())
+    }
+}
+
+/** One-handed mode's free column (SPEC §10.3): Move to the other side and Full width, centered. */
+@Composable
+private fun SideButtons(controller: KeyboardController, column: ClosedFloatingPointRange<Float>) {
+    val density = LocalDensity.current
+    val left = controller.oneHanded.side == Side.LEFT
+    Column(
+        Modifier
+            .absoluteOffset { IntOffset(column.start.roundToInt(), 0) }
+            .width(with(density) { (column.endInclusive - column.start).toDp() })
+            .fillMaxHeight(),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        // The keys are on the left: they move right, and the other way
+        TooltipFilledTonalIconButton(
+            if (left) R.drawable.ic_chevron_right else R.drawable.ic_chevron_left,
+            stringResource(if (left) R.string.content_description_one_handed_move_right else R.string.content_description_one_handed_move_left),
+            controller::switchSide,
+        )
+        TooltipFilledTonalIconButton(R.drawable.ic_open_in_full, stringResource(R.string.content_description_one_handed_full), controller::fullWidth)
     }
 }
 

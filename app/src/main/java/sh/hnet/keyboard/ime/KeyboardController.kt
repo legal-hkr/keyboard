@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.math.abs
+import sh.hnet.keyboard.OneHanded
+import sh.hnet.keyboard.Side
 import sh.hnet.keyboard.input.Action
 import sh.hnet.keyboard.input.CursorSteps
 import sh.hnet.keyboard.input.Field
@@ -21,10 +23,11 @@ import sh.hnet.keyboard.input.TouchConfig
 import sh.hnet.keyboard.input.TouchEffect
 import sh.hnet.keyboard.input.TouchHost
 import sh.hnet.keyboard.input.TouchMachine
+import sh.hnet.keyboard.layout.Block
 import sh.hnet.keyboard.layout.BubbleMetrics
 import sh.hnet.keyboard.layout.Casing
-import sh.hnet.keyboard.layout.Key
 import sh.hnet.keyboard.layout.Geometry
+import sh.hnet.keyboard.layout.Key
 import sh.hnet.keyboard.layout.KeyBox
 import sh.hnet.keyboard.layout.KeyGeometry
 import sh.hnet.keyboard.layout.KeyKind
@@ -38,6 +41,7 @@ import sh.hnet.keyboard.layout.Panels
 import sh.hnet.keyboard.layout.PopupCell
 import sh.hnet.keyboard.layout.PopupLayout
 import sh.hnet.keyboard.layout.PopupMetrics
+import sh.hnet.keyboard.layout.Split
 
 /**
  * The keys area's measures in pixels for the screen and the height (SPEC §2.4, §3.1, §3.4, §3.5, §9.2): the rows, the popups and the preview bubble, the touch machine's distances, the trackpad's travel per character and line, and where the keys area starts below the window's top (popups and previews may rise over the strip and the preview zone).
@@ -59,6 +63,13 @@ data class Measures(
     val perLine: Float,
     val slowSpeed: Float,
     val fastSpeed: Float,
+    /** The screen is large (smallest width 600 dp and more): the split keyboard, no one-handed mode (SPEC §10.2, §10.3). */
+    val largeScreen: Boolean,
+    /** The one-handed keys' width (300 dp), the split halves' pitch (56 dp), the split halves' distance from the window's sides (8 dp) and a large screen's whole keyboard's widest (600 dp). */
+    val oneHandedWidth: Float,
+    val splitPitch: Float,
+    val splitMargin: Float,
+    val centeredWidth: Float,
 )
 
 /** The key preview's bubble (SPEC §3.5): the key, what it will type, and whether the finger is still on it (the bubble stays 70 ms after it lifts). */
@@ -127,6 +138,25 @@ class KeyboardController(
 
     /** The editing panel's Copy and Cut work (SPEC §14): text is selected, and not in a password, which Android never copies. */
     val canCopy: Boolean get() = hasSelection && !this.field.password
+
+    /** One-handed mode and its side (SPEC §10.3); the keyboard stores it. */
+    var oneHanded by mutableStateOf(OneHanded())
+        private set
+
+    /** The one-handed mode's free column beside the keys, in the keys area's pixels; null when the keys are full width. */
+    var sideColumn: ClosedFloatingPointRange<Float>? by mutableStateOf(null)
+        private set
+
+    /** Called when the user changes one-handed mode, to keep it. */
+    var onOneHanded: (OneHanded) -> Unit = {}
+
+    /** Split the keyboard on large screens (SPEC §10.2; its setting comes with the Settings pages). */
+    var split = true
+        set(value) {
+            if (value == field) return
+            field = value
+            place()
+        }
 
     /** When the touch machine next needs [tick]. */
     var deadline: Long? by mutableStateOf(null)
@@ -257,7 +287,8 @@ class KeyboardController(
         this.measures = measures
         machine.config = touchConfig()
         steps = CursorSteps(measures.slowPerCharacter, measures.fastPerCharacter, measures.perLine, measures.slowSpeed, measures.fastSpeed)
-        place()
+        // Built again, not only placed: a screen that became large or small changes the rows too (the mirrored editing panel; review)
+        build()
     }
 
     fun update(settings: KeyboardSettings) {
@@ -266,6 +297,28 @@ class KeyboardController(
         machine.config = touchConfig()
         build()
         updateCapitals()
+    }
+
+    /** One-handed mode as stored (the store's first value, or another keyboard window's change). */
+    fun restore(value: OneHanded) {
+        if (value == oneHanded) return
+        oneHanded = value
+        build()
+    }
+
+    /** The strip's One-handed tool (SPEC §7.1, §10.3): the mode on, or off again. */
+    fun toggleOneHanded() = changeOneHanded(oneHanded.copy(on = !oneHanded.on))
+
+    /** The free column's Move button: the keys to the other side. */
+    fun switchSide() = changeOneHanded(oneHanded.copy(side = if (oneHanded.side == Side.LEFT) Side.RIGHT else Side.LEFT))
+
+    /** The free column's Full width button. */
+    fun fullWidth() = changeOneHanded(oneHanded.copy(on = false))
+
+    private fun changeOneHanded(value: OneHanded) {
+        apply(machine.cancel())
+        restore(value)
+        onOneHanded(value)
     }
 
     /** The strip's Editing tool (SPEC §7.1, §14): the editing panel, or back from it. */
@@ -599,13 +652,56 @@ class KeyboardController(
                 extras = store.extras,
                 fromKeypad = fromKeypad,
             ),
-        )
+        ).let { rows ->
+            // The editing panel's actions stay under the thumb: mirrored for the left hand (SPEC §14)
+            if (panel == PanelKind.EDITING && oneHandedNow() && oneHanded.side == Side.LEFT) rows.map { it.copy(keys = it.keys.reversed()) } else rows
+        }
         place()
     }
 
+    /** One-handed mode applies: on, and not on a large screen (SPEC §10.3). */
+    private fun oneHandedNow(): Boolean = oneHanded.on && measures?.largeScreen != true
+
+    /**
+     * The keys' places for the window's width (SPEC §10): the letters and symbols split in two halves at the sides of a large screen, its other panels centered at most 600 dp wide; the one-handed keys at their side, the free column beside them; else the whole width.
+     */
     private fun place() {
         val measures = measures
-        geometry = if (width > 0f && measures != null) Geometry.place(rows, width, measures.metrics) else null
+        if (width <= 0f || measures == null) {
+            geometry = null
+            sideColumn = null
+            return
+        }
+        val metrics = measures.metrics
+        var column: ClosedFloatingPointRange<Float>? = null
+        val blocks = when {
+            measures.largeScreen && split && panel in SPLIT_PANELS -> {
+                val (left, right) = Split.halves(rows)
+                val leftUnits = Split.units(left)
+                val rightUnits = Split.units(right)
+                // 56 dp, smaller where the halves wouldn't leave a pitch's gap between them (a screen just 600 dp wide; review)
+                val pitch = minOf(measures.splitPitch, (width - 2 * measures.splitMargin - measures.splitPitch) / (leftUnits + rightUnits))
+                val leftWidth = leftUnits * pitch + 2 * metrics.sidePadding
+                val rightWidth = rightUnits * pitch + 2 * metrics.sidePadding
+                val edge = measures.splitMargin - metrics.sidePadding
+                // The outer keys reach the screen's sides; only the gap is ground (SPEC §10.2)
+                listOf(Block(left, edge, leftWidth, touchLeft = 0f), Block(right, width - edge - rightWidth, rightWidth, touchRight = width))
+            }
+            measures.largeScreen -> {
+                val blockWidth = minOf(width, measures.centeredWidth)
+                listOf(Block(rows, (width - blockWidth) / 2, blockWidth))
+            }
+            oneHandedNow() && measures.oneHandedWidth < width -> {
+                val blockWidth = measures.oneHandedWidth
+                val left = if (oneHanded.side == Side.LEFT) 0f else width - blockWidth
+                column = if (oneHanded.side == Side.LEFT) blockWidth..width else 0f..(width - blockWidth)
+                listOf(Block(rows, left, blockWidth))
+            }
+            else -> listOf(Block(rows, 0f, width))
+        }
+        geometry = Geometry.placeBlocks(blocks, width, metrics)
+        sideColumn = column
+        machine.config = touchConfig()
     }
 
     private fun shiftChanged() {
@@ -639,14 +735,16 @@ class KeyboardController(
         )
     }
 
-    /** Half the letters' pitch (SPEC §8.5): a press that moves this far follows the finger to the next key. */
+    /** Half the letters' pitch as placed (SPEC §8.5; one-handed and split pitches too): a press that moves this far follows the finger to the next key. */
     private fun slideThreshold(): Float {
-        val metrics = measures?.metrics ?: return 0f
-        val columns = keyboard.layout.rows.maxOfOrNull { row -> row.sumOf { it.width.toDouble() } }?.toFloat()?.takeIf { it > 0f } ?: return 0f
-        return (width - 2 * metrics.sidePadding) / columns / 2
+        val cell = geometry?.keys?.filter { it.key.kind == KeyKind.CHAR }?.minOfOrNull { it.touch.width } ?: return 0f
+        return cell / 2
     }
 
     companion object {
+        /** The panels that split on a large screen (SPEC §10.2); keypads and the editing panel stay whole, centered. */
+        private val SPLIT_PANELS = setOf(PanelKind.LETTERS, PanelKind.SYMBOLS, PanelKind.SYMBOLS_MORE)
+
         /** A second space within this types a period (AOSP's timeout). */
         const val DOUBLE_SPACE_MS = 1100L
 

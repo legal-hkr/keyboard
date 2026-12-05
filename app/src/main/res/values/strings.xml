@@ -90,4 +90,10 @@
     <string name="content_description_edit_line_end">Line end</string>
     <string name="content_description_edit_text_start">Text start</string>
     <string name="content_description_edit_text_end">Text end</string>
+
+    <!-- Stage 1e: one-handed mode and the split keyboard -->
+    <string name="tooltip_one_handed">One-handed mode</string>
+    <string name="content_description_one_handed_move_left">Move left</string>
+    <string name="content_description_one_handed_move_right">Move right</string>
+    <string name="content_description_one_handed_full">Full width</string>
 </resources>

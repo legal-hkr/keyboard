@@ -50,11 +50,16 @@ val PREVIEW_ZONE = 24.dp
  */
 @Composable
 fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown: Boolean, onOpenSettings: () -> Unit) {
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val strip = if (landscape) STRIP_LANDSCAPE else STRIP
-    val pitch = if (landscape) PITCH * LANDSCAPE_FACTOR else PITCH
+    val configuration = LocalConfiguration.current
+    val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Unfolded foldables and tablets (SPEC §10.2)
+    val large = configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP
+    // Only a phone in landscape is shorter (SPEC §10.1); a large screen keeps its keys' height
+    val short = landscape && !large
+    val strip = if (short) STRIP_LANDSCAPE else STRIP
+    val pitch = if (short) PITCH * LANDSCAPE_FACTOR else PITCH
     val density = LocalDensity.current
-    val measures = remember(density, pitch, strip) { measures(density, pitch, strip) }
+    val measures = remember(density, pitch, strip, large) { measures(density, pitch, strip, large) }
     Column(Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(PREVIEW_ZONE))
         Column(
@@ -65,7 +70,15 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))),
         ) {
             val editing = controller.panel == PanelKind.EDITING
-            Strip(strip, editing, unlocked, onEditing = controller::toggleEditing, onOpenSettings = onOpenSettings)
+            Strip(
+                height = strip,
+                editing = editing,
+                oneHanded = controller.oneHanded.on.takeIf { !large },
+                unlocked = unlocked,
+                onEditing = controller::toggleEditing,
+                onOneHanded = controller::toggleOneHanded,
+                onOpenSettings = onOpenSettings,
+            )
             // With a physical keyboard the keys stay hidden, but the editing panel opens from its tool
             if (keysShown || editing) {
                 // As tall as the panel's rows: four, or with the number row a fifth at 0.8 (SPEC §3.8)
@@ -80,7 +93,7 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
 }
 
 /** The keys area's measures in pixels (SPEC §2.4, §3.1, §3.4, §3.5, §9.2). */
-private fun measures(density: Density, pitch: Dp, strip: Dp): Measures = with(density) {
+private fun measures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Measures = with(density) {
     Measures(
         metrics = Metrics(rowPitch = pitch.toPx(), sidePadding = PADDING.toPx(), topPadding = PADDING.toPx(), bottomPadding = PADDING.toPx(), gapX = 4.dp.toPx(), gapY = 8.dp.toPx()),
         popup = PopupMetrics(cellHeight = 48.dp.toPx(), padding = 4.dp.toPx(), gap = 2.dp.toPx(), margin = 4.dp.toPx()),
@@ -97,15 +110,25 @@ private fun measures(density: Density, pitch: Dp, strip: Dp): Measures = with(de
         // dp per millisecond: slow travel at 0.3 and below, fast at 1.5 and above
         slowSpeed = 0.3.dp.toPx(),
         fastSpeed = 1.5.dp.toPx(),
+        largeScreen = large,
+        oneHandedWidth = 300.dp.toPx(),
+        splitPitch = 56.dp.toPx(),
+        splitMargin = 8.dp.toPx(),
+        centeredWidth = 600.dp.toPx(),
     )
 }
 
 /**
- * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
+ * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, editing: Boolean, unlocked: Boolean, onEditing: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
+    val toggleColors = IconButtonDefaults.iconToggleButtonColors(
+        contentColor = scheme.onSurfaceVariant,
+        checkedContainerColor = scheme.secondaryContainer,
+        checkedContentColor = scheme.onSecondaryContainer,
+    )
     Row(
         modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -116,12 +139,18 @@ private fun Strip(height: Dp, editing: Boolean, unlocked: Boolean, onEditing: ()
             stringResource(R.string.tooltip_editing),
             checked = editing,
             onCheckedChange = { onEditing() },
-            colors = IconButtonDefaults.iconToggleButtonColors(
-                contentColor = scheme.onSurfaceVariant,
-                checkedContainerColor = scheme.secondaryContainer,
-                checkedContentColor = scheme.onSecondaryContainer,
-            ),
+            colors = toggleColors,
         )
+        // Not on large screens, where the keyboard splits instead (SPEC §10.3)
+        if (oneHanded != null) {
+            TooltipIconToggleButton(
+                R.drawable.ic_back_hand,
+                stringResource(R.string.tooltip_one_handed),
+                checked = oneHanded,
+                onCheckedChange = { onOneHanded() },
+                colors = toggleColors,
+            )
+        }
         if (unlocked) {
             TooltipIconButton(
                 R.drawable.ic_settings,
@@ -139,3 +168,4 @@ private val PITCH = 54.dp
 private const val LANDSCAPE_FACTOR = 0.7f
 private val PADDING = 4.dp
 private const val DEFAULT_ROWS = 4f
+private const val LARGE_SCREEN_DP = 600

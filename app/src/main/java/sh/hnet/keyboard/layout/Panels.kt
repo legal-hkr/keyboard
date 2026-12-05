@@ -60,8 +60,8 @@ object Casing {
     fun hasCase(text: String, locale: Locale): Boolean = apply(text, true, locale) != apply(text, false, locale)
 }
 
-/** A row of keys; a [stretch] row fills the block's width with its own pitch (the bottom row, keypads), the others share the letters' pitch. [height] is a share of the row pitch (the number row's 0.8). */
-data class PanelRow(val keys: List<Key>, val stretch: Boolean = false, val height: Float = 1f)
+/** A row of keys; a [stretch] row fills the block's width with its own pitch (the bottom row, keypads), the others share the letters' pitch. [height] is a share of the row pitch (the number row's 0.8). [start] places the row at that many pitches from the block's start instead of centering it (a split half keeps its rows' stagger). */
+data class PanelRow(val keys: List<Key>, val stretch: Boolean = false, val height: Float = 1f, val start: Float? = null)
 
 /** Which keys area is shown (SPEC §2.2). */
 enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD, EDITING }

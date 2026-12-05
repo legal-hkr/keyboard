@@ -18,13 +18,18 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import sh.hnet.keyboard.MainActivity
+import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.input.Field
 import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.ui.ime.KeyboardWindow
@@ -84,6 +89,12 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         val language = Resources.getSystem().configuration.locales[0].language
         controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(language), SystemClock::uptimeMillis)
         controller.locked = !unlocked.value
+        // One-handed mode as kept, and kept again when the user changes it (SPEC §10.3)
+        val preferences = Preferences(this)
+        // The first value before the first frame (a tiny file), so the keys don't jump from full width (review)
+        controller.restore(runBlocking { preferences.oneHanded.first() })
+        lifecycleScope.launch { preferences.oneHanded.collect(controller::restore) }
+        controller.onOneHanded = { value -> lifecycleScope.launch { preferences.setOneHanded(value) } }
         if (!unlocked.value) {
             ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
             watchingUnlock = true

@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
@@ -178,6 +179,20 @@ fun TooltipIconToggleButton(@DrawableRes icon: Int, label: String, checked: Bool
         state = rememberTooltipState(),
     ) {
         IconToggleButton(checked = checked, onCheckedChange = onCheckedChange, colors = colors, shapes = IconButtonDefaults.toggleableShapes(checkedShape = CircleShape)) {
+            Icon(painterResource(icon), contentDescription = label)
+        }
+    }
+}
+
+/** A filled tonal icon button with its label as content description and as a tooltip on long press. */
+@Composable
+fun TooltipFilledTonalIconButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        FilledTonalIconButton(onClick = onClick) {
             Icon(painterResource(icon), contentDescription = label)
         }
     }
