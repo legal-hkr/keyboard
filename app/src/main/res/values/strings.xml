@@ -96,4 +96,9 @@
     <string name="content_description_one_handed_move_left">Move left</string>
     <string name="content_description_one_handed_move_right">Move right</string>
     <string name="content_description_one_handed_full">Full width</string>
+
+    <!-- Stage 1f: languages -->
+    <string name="label_space_pair">%1$s + %2$s</string>
+    <string name="content_description_key_language">Next language</string>
+    <string name="label_subtype" translatable="false">%s</string>
 </resources>

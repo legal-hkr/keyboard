@@ -104,6 +104,7 @@ private fun measures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Me
         deadZone = 18.dp.toPx(),
         keysTop = (PREVIEW_ZONE + strip).toPx(),
         labelPadding = 16.dp.toPx(),
+        checkWidth = (CHECK_SIZE + CHECK_GAP).toPx(),
         slowPerCharacter = 10.dp.toPx(),
         fastPerCharacter = 4.dp.toPx(),
         perLine = 28.dp.toPx(),

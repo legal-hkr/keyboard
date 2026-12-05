@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The keyboard as Android lists it: Settings opens the app (SPEC §2.3). The languages join as subtypes with stage 1e. No key of its own switches to another input method: that is the system's switch-keyboard button (SPEC §2.1), so Android keeps offering it. -->
+<!-- The keyboard as Android lists it: Settings opens the app (SPEC §2.3), each shipped language a subtype (SPEC §3.11), named by Android in its own words ("%s" is the language). The ids are kept in assets/layouts/languages.json and never change: Android remembers enabled subtypes by them. No key of its own switches to another input method: that is the system's switch-keyboard button (SPEC §2.1), so Android keeps offering it. -->
 <input-method xmlns:android="http://schemas.android.com/apk/res/android"
     android:settingsActivity="sh.hnet.keyboard.MainActivity"
-    android:supportsSwitchingToNextInputMethod="false" />
+    android:supportsSwitchingToNextInputMethod="false">
+    <subtype
+        android:label="@string/label_subtype"
+        android:languageTag="pl"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:subtypeId="1001" />
+    <subtype
+        android:label="@string/label_subtype"
+        android:languageTag="en-US"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:subtypeId="1002" />
+</input-method>

@@ -1,6 +1,7 @@
 package sh.hnet.keyboard.ime
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -11,6 +12,8 @@ import android.os.UserManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.InputMethodSubtype
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
@@ -24,6 +27,7 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -84,10 +88,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         unlocked.value = getSystemService(UserManager::class.java).isUserUnlocked
-        val store = LayoutStore { name -> assets.open("layouts/$name").bufferedReader().use { it.readText() } }
-        // The phone's language, not the app's own (Settings › Language changes only the app's pages)
-        val language = Resources.getSystem().configuration.locales[0].language
-        controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(language), SystemClock::uptimeMillis)
+        controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(phoneLanguage()), SystemClock::uptimeMillis)
+        updateKeyboards()
+        // The language Android has as current (it remembers it across restarts); the user's switches go back to Android as its subtype
+        getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it)) }
+        controller.onKeyboard = { keyboard -> subtypeOf(keyboard.tag)?.let { switchInputMethod(methodId, it) } }
         controller.locked = !unlocked.value
         // One-handed mode as kept, and kept again when the user changes it (SPEC §10.3)
         val preferences = Preferences(this)
@@ -135,6 +140,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // The phone's language is read live: the pairing follows it (SPEC §3.11)
+        updateKeyboards()
         controller.start(Field.of(info.inputType, info.imeOptions), info.initialSelStart, info.initialSelEnd, restarting)
     }
 
@@ -146,6 +153,31 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         controller.selectionChanged(newSelStart, newSelEnd)
+    }
+
+    /** Android's own language switch (its keyboard picker): the keyboard of that language. */
+    override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype) {
+        super.onCurrentInputMethodSubtypeChanged(newSubtype)
+        controller.selectLanguage(tagOf(newSubtype))
+    }
+
+    private val store by lazy { LayoutStore { name -> assets.open("layouts/$name").bufferedReader().use { it.readText() } } }
+
+    /** This input method's id as Android knows it. */
+    private val methodId by lazy { ComponentName(this, KeyboardService::class.java).flattenToShortString() }
+
+    /** The phone's language, not the app's own (Settings › Language changes only the app's pages). */
+    private fun phoneLanguage(): String = Resources.getSystem().configuration.locales[0].language
+
+    private fun updateKeyboards() = controller.useKeyboards(store.keyboards(controller.settings.languages, phoneLanguage()))
+
+    /** The language of one of this keyboard's subtypes (its tag's language: "en-US" is "en"). */
+    private fun tagOf(subtype: InputMethodSubtype): String = Locale.forLanguageTag(subtype.languageTag).language
+
+    /** The subtype Android knows a language by. */
+    private fun subtypeOf(tag: String): InputMethodSubtype? {
+        val method = getSystemService(InputMethodManager::class.java).inputMethodList.firstOrNull { it.id == methodId } ?: return null
+        return (0 until method.subtypeCount).map(method::getSubtypeAt).firstOrNull { tagOf(it) == tag }
     }
 
     /** The window always shows, for the strip; Android's own answer (no physical keyboard, or its setting to show the on-screen one anyway) decides the keys (SPEC §18). */

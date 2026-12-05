@@ -38,6 +38,7 @@ import sh.hnet.keyboard.layout.PanelInput
 import sh.hnet.keyboard.layout.PanelKind
 import sh.hnet.keyboard.layout.PanelRow
 import sh.hnet.keyboard.layout.Panels
+import sh.hnet.keyboard.layout.Popup
 import sh.hnet.keyboard.layout.PopupCell
 import sh.hnet.keyboard.layout.PopupLayout
 import sh.hnet.keyboard.layout.PopupMetrics
@@ -58,6 +59,8 @@ data class Measures(
     val keysTop: Float,
     /** Room around a word's label in a popup cell. */
     val labelPadding: Float,
+    /** The language list's check mark with its gap from the name (`CHECK_SIZE + CHECK_GAP`). */
+    val checkWidth: Float,
     val slowPerCharacter: Float,
     val fastPerCharacter: Float,
     val perLine: Float,
@@ -91,6 +94,22 @@ class KeyboardController(
 ) : TouchHost {
     var keyboard by mutableStateOf(keyboard)
         private set
+
+    /** The keyboards the language key cycles through, in the user's order (SPEC §3.11). */
+    var keyboards: List<Keyboard> by mutableStateOf(listOf(keyboard))
+        private set
+
+    /** The keyboard used before the current one: the language list's preselected choice, so hold and release flips back (SPEC §3.11). */
+    private var previous: Keyboard? = null
+
+    /** Called when the user switches the keyboard, so Android follows (its current subtype). */
+    var onKeyboard: (Keyboard) -> Unit = {}
+
+    /** A pair's name, "English + Polski" (`label_space_pair`). */
+    var pairName: (String, String) -> String = { name, partner -> "$name + $partner" }
+
+    /** What the space bar says (SPEC §3.9): the keyboard's own name, a pair's both. */
+    val spaceName: String get() = keyboard.partner?.let { pairName(keyboard.name, it.name) } ?: keyboard.name
 
     var field by mutableStateOf(Field.DEFAULT)
         private set
@@ -299,6 +318,53 @@ class KeyboardController(
         updateCapitals()
     }
 
+    /** The user's keyboards, built again when the list or the phone's language changes; the current one stays if it's still there (by its language), else the first, and Android hears of that (review). */
+    fun useKeyboards(list: List<Keyboard>) {
+        if (list.isEmpty() || list == keyboards) return
+        // The keys change under no finger (review)
+        if (machine.active) apply(machine.cancel())
+        keyboards = list
+        previous = previous?.let { old -> list.firstOrNull { it.tag == old.tag } }
+        val kept = list.firstOrNull { it.tag == keyboard.tag }
+        if (kept == null) {
+            switchTo(list.first(), notify = true)
+        } else {
+            keyboard = kept
+            // The language key comes or goes with the list's size
+            build()
+        }
+    }
+
+    /** Android's current subtype changed (its own language switch, or the keyboard starting): the keyboard of that language, where the list has it. Android's late answer to an earlier switch of ours is not one (review: two quick taps flipped back). */
+    fun selectLanguage(tag: String?) {
+        val asked = asked
+        if (asked != null && clock() - askedAt < ANSWER_MS) {
+            if (tag == asked) this.asked = null
+            return
+        }
+        val chosen = keyboards.firstOrNull { it.tag == tag } ?: return
+        if (chosen != keyboard && machine.active) apply(machine.cancel())
+        switchTo(chosen, notify = false)
+    }
+
+    /** The language last asked of Android, and when: its answers until then are ours coming back. */
+    private var asked: String? = null
+    private var askedAt = 0L
+
+    private fun switchTo(chosen: Keyboard, notify: Boolean) {
+        if (chosen == keyboard) return
+        if (chosen.tag != keyboard.tag) previous = keyboard
+        keyboard = chosen
+        // A space before the switch and one after it are not a double space (review)
+        lastSpace = null
+        build()
+        if (notify) {
+            asked = chosen.tag
+            askedAt = clock()
+            onKeyboard(chosen)
+        }
+    }
+
     /** One-handed mode as stored (the store's first value, or another keyboard window's change). */
     fun restore(value: OneHanded) {
         if (value == oneHanded) return
@@ -343,11 +409,27 @@ class KeyboardController(
 
     override fun popup(box: KeyBox): PopupLayout? {
         val measures = measures ?: return null
+        if (box.key.kind == KeyKind.LANGUAGE) return languages(box, measures)
         if (box.key.popup.isEmpty) return null
         return PopupLayout.place(box.key.popup, box.visual, width, measures.popup, windowTop = -measures.keysTop) { row ->
             // A word (the domains, Pause's Wait) as wide as its longest label, at least the wide cell (review: "Czekanie" was cut)
             if (row.any { it.label.codePointCount(0, it.label.length) > 1 }) maxOf(measures.wideCell, row.maxOf { labelWidth(it.label) } + measures.labelPadding) else measures.cell
         }
+    }
+
+    /**
+     * The language key's list (SPEC §3.11): a vertical popup, nearest the finger and preselected the keyboard used before the current one, above it the others in the user's order, the current one checked; all cells as wide as the longest name.
+     */
+    private fun languages(box: KeyBox, measures: Measures): PopupLayout? {
+        if (keyboards.size < 2) return null
+        val first = previous?.takeIf { it in keyboards && it != keyboard } ?: keyboards.first { it != keyboard }
+        val order = listOf(first) + keyboards.filter { it != first }
+        val cells = order.map { choice ->
+            val name = choice.partner?.let { pairName(choice.name, it.name) } ?: choice.name
+            PopupCell(choice.tag, name, value = keyboards.indexOf(choice), checked = choice == keyboard)
+        }
+        val width = cells.maxOf { labelWidth(it.label) } + measures.labelPadding + measures.checkWidth
+        return PopupLayout.place(Popup(cells.map { listOf(it) }, vertical = true), box.visual, this.width, measures.popup, windowTop = -measures.keysTop) { maxOf(measures.wideCell, width) }
     }
 
     // Effects
@@ -456,12 +538,17 @@ class KeyboardController(
                 }
             }
             KeyKind.EDIT -> edit(box.key.text)
-            // The language key joins with the user's list of languages (Stage 1e); until then there is one keyboard and no key
+            // The next keyboard in the user's order (SPEC §3.11)
+            KeyKind.LANGUAGE -> keyboards.getOrNull((keyboards.indexOf(keyboard) + 1) % keyboards.size)?.let { switchTo(it, notify = true) }
             else -> Unit
         }
     }
 
     private fun choose(box: KeyBox, cell: PopupCell) {
+        if (box.key.kind == KeyKind.LANGUAGE) {
+            keyboards.getOrNull(cell.value)?.let { switchTo(it, notify = true) }
+            return
+        }
         // The action key's new line in a multi-line field that wants Send (SPEC §3.7)
         if (box.key.kind == KeyKind.ACTION) {
             write(cell.text)
@@ -643,11 +730,12 @@ class KeyboardController(
             PanelInput(
                 kind = panel,
                 layout = keyboard.layout,
+                partner = keyboard.partner?.layout,
                 field = field,
                 upper = builtUpper,
                 numberRow = settings.numberRow,
                 hints = settings.hints,
-                languageKey = false,
+                languageKey = keyboards.size > 1,
                 locale = keyboard.locale,
                 extras = store.extras,
                 fromKeypad = fromKeypad,
@@ -744,6 +832,9 @@ class KeyboardController(
     companion object {
         /** The panels that split on a large screen (SPEC §10.2); keypads and the editing panel stay whole, centered. */
         private val SPLIT_PANELS = setOf(PanelKind.LETTERS, PanelKind.SYMBOLS, PanelKind.SYMBOLS_MORE)
+
+        /** How long Android's answers to a language switch of ours are taken as such. */
+        private const val ANSWER_MS = 1000L
 
         /** A second space within this types a period (AOSP's timeout). */
         const val DOUBLE_SPACE_MS = 1100L

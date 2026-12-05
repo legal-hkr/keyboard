@@ -20,6 +20,7 @@ import sh.hnet.keyboard.layout.BubbleMetrics
 import sh.hnet.keyboard.layout.Fixtures
 import sh.hnet.keyboard.layout.KeyBox
 import sh.hnet.keyboard.layout.KeyKind
+import sh.hnet.keyboard.layout.LanguageChoice
 import sh.hnet.keyboard.layout.PanelKind
 import sh.hnet.keyboard.layout.PopupMetrics
 
@@ -625,6 +626,86 @@ class KeyboardControllerTest {
         assertEquals(KeyKind.LETTERS, controller.rows.last().keys.last().kind)
     }
 
+    @Test
+    fun `two keyboards bring the language key, a tap goes to the next and Android hears of it`() {
+        val switched = mutableListOf<String>()
+        controller.onKeyboard = { switched += it.tag }
+        controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
+        start(InputType.TYPE_CLASS_TEXT)
+        assertEquals("Polski", controller.spaceName)
+        tap(box(KeyKind.LANGUAGE))
+        assertEquals("English + Polski", controller.spaceName)
+        assertEquals(listOf("en"), switched)
+        // English typed together with Polski has the Polish letters first (owner, 4 Dec 2026)
+        assertEquals("ą", box("a").key.popup.rows[0][0].text)
+        tap(box(KeyKind.LANGUAGE))
+        assertEquals("pl", controller.keyboard.tag)
+    }
+
+    @Test
+    fun `holding the language key lists the keyboards, the one before preselected`() {
+        controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.LANGUAGE))
+        val language = box(KeyKind.LANGUAGE)
+        controller.down(100, language.touch.centerX, language.touch.centerY, now)
+        controller.tick(now + 300)
+        val open = controller.popup!!
+        assertTrue(open.layout.popup.vertical)
+        assertEquals(listOf("pl", "en"), open.layout.popup.rows.map { it.single().text })
+        assertTrue(open.layout.popup.rows[1].single().checked)
+        controller.up(100, now + 400)
+        assertEquals("pl", controller.keyboard.tag)
+    }
+
+    @Test
+    fun `Android's own language switch picks the keyboard, without telling Android back`() {
+        val switched = mutableListOf<String>()
+        controller.onKeyboard = { switched += it.tag }
+        controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
+        controller.selectLanguage("en")
+        assertEquals("en", controller.keyboard.tag)
+        controller.selectLanguage("de")
+        assertEquals("en", controller.keyboard.tag)
+        assertTrue(switched.isEmpty())
+    }
+
+    @Test
+    fun `Android's late answer to a switch doesn't flip the keyboard back`() {
+        controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.LANGUAGE))
+        tap(box(KeyKind.LANGUAGE))
+        // The answer to the first tap comes after the second
+        controller.selectLanguage("en")
+        assertEquals("pl", controller.keyboard.tag)
+        controller.selectLanguage("pl")
+        now += 2000
+        controller.selectLanguage("en")
+        assertEquals("en", controller.keyboard.tag)
+    }
+
+    @Test
+    fun `a space, a language switch and a space are not a double space`() {
+        controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
+        start(InputType.TYPE_CLASS_TEXT)
+        type("ok ")
+        tap(box(KeyKind.LANGUAGE))
+        tap(box(KeyKind.SPACE))
+        assertEquals("ok  ", field.text.toString())
+    }
+
+    @Test
+    fun `a keyboard gone from the list falls back to the first, and Android hears of it`() {
+        val switched = mutableListOf<String>()
+        controller.onKeyboard = { switched += it.tag }
+        controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
+        controller.selectLanguage("en")
+        controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl")), phone = "pl"))
+        assertEquals("pl", controller.keyboard.tag)
+        assertEquals(listOf("pl"), switched)
+    }
+
     private companion object {
         const val TEXT = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 
@@ -638,6 +719,7 @@ class KeyboardControllerTest {
             deadZone = 18f,
             keysTop = 72f,
             labelPadding = 16f,
+            checkWidth = 26f,
             slowPerCharacter = 10f,
             fastPerCharacter = 4f,
             perLine = 28f,

@@ -95,4 +95,8 @@
     <string name="content_description_one_handed_move_left">Przesuń w lewo</string>
     <string name="content_description_one_handed_move_right">Przesuń w prawo</string>
     <string name="content_description_one_handed_full">Pełna szerokość</string>
+
+    <!-- Stage 1f: languages -->
+    <string name="label_space_pair">%1$s + %2$s</string>
+    <string name="content_description_key_language">Następny język</string>
 </resources>

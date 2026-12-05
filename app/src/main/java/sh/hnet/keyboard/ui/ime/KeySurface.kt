@@ -2,6 +2,7 @@ package sh.hnet.keyboard.ui.ime
 
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -87,10 +88,12 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
     val measurer = rememberTextMeasurer()
     val pause = stringResource(R.string.label_key_pause)
     val wait = stringResource(R.string.label_key_wait)
+    val pair = stringResource(R.string.label_space_pair)
     val wordStyle = MaterialTheme.typography.headlineSmall.copy(fontSize = with(LocalDensity.current) { WORD_SIZE.toSp() })
     // The width arrives with the first layout; the measures change with the screen's orientation
     SideEffect {
         controller.labelWidth = { text -> measurer.measure(resolve(text, pause, wait), wordStyle).size.width.toFloat() }
+        controller.pairName = { name, partner -> pair.format(name, partner) }
         if (width > 0) controller.resize(width.toFloat(), measures)
     }
     Box(
@@ -132,7 +135,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
             trackpad = controller.trackpad,
             action = controller.field.action,
             privacy = controller.privacy,
-            name = controller.keyboard.name,
+            name = controller.spaceName,
             selectMode = controller.selectMode,
             canCopy = controller.canCopy,
         )
@@ -256,7 +259,8 @@ private fun KeyContent(key: Key, look: KeyLook, color: Color) {
         KeyKind.DELETE -> KeyIcon(R.drawable.ic_backspace, color)
         KeyKind.ACTION -> KeyIcon(actionIcon(look.action), color)
         KeyKind.SPACE -> SpaceLabel(look, color)
-        KeyKind.EMPTY, KeyKind.LANGUAGE -> Unit
+        KeyKind.LANGUAGE -> KeyIcon(R.drawable.ic_language, color)
+        KeyKind.EMPTY -> Unit
         KeyKind.EDIT -> EditContent(key.text, color)
         else -> Box(Modifier.fillMaxSize()) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -279,12 +283,16 @@ private fun SpaceLabel(look: KeyLook, color: Color) {
         Privacy.NO_LEARNING -> R.drawable.ic_domino_mask
         Privacy.LOCKED -> R.drawable.ic_lock
     }
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) {
-            Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(4.dp))
+    val text = if (icon != null) stringResource(R.string.label_space_not_learning) else look.name
+    // The label crossfades when the keyboard or the privacy state changes (SPEC §3.9)
+    Crossfade(icon to text, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { (shownIcon, shownText) ->
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (shownIcon != null) {
+                Icon(painterResource(shownIcon), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+            }
+            KeyText(shownText, 12.dp, color, style = MaterialTheme.typography.labelMedium)
         }
-        KeyText(if (icon != null) stringResource(R.string.label_space_not_learning) else look.name, 12.dp, color, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -376,6 +384,10 @@ private fun labelSize(size: LabelSize): Dp = when (size) {
 
 private val WORD_SIZE = 14.dp
 
+/** The language list's check mark and its distance from the name; their sum is the popup cell's extra width (`Measures.checkWidth`). */
+val CHECK_SIZE = 18.dp
+val CHECK_GAP = 8.dp
+
 /** A layout's label, or the app's string it names ("@pause"). */
 @Composable
 private fun label(text: String): String = resolve(text, stringResource(R.string.label_key_pause), stringResource(R.string.label_key_wait))
@@ -411,6 +423,7 @@ private fun Modifier.keyDescription(key: Key, look: KeyLook): Modifier {
         KeyKind.DELETE -> stringResource(R.string.content_description_key_delete)
         KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> stringResource(R.string.content_description_key_symbols)
         KeyKind.LETTERS -> stringResource(R.string.content_description_key_letters)
+        KeyKind.LANGUAGE -> stringResource(R.string.content_description_key_language)
         KeyKind.ACTION -> stringResource(
             when (look.action) {
                 Action.ENTER -> R.string.content_description_action_enter
@@ -480,6 +493,12 @@ private fun PopupChoice(cell: PopupCell, selected: Boolean) {
         when {
             // The action key's new line (SPEC §3.7)
             cell.text == "\n" -> Icon(painterResource(R.drawable.ic_keyboard_return), contentDescription = stringResource(R.string.content_description_action_enter), tint = color, modifier = Modifier.size(24.dp))
+            // The language list's current keyboard (SPEC §3.11)
+            cell.checked -> Row(verticalAlignment = Alignment.CenterVertically) {
+                KeyText(cell.label, WORD_SIZE, color)
+                Spacer(Modifier.width(CHECK_GAP))
+                Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = color, modifier = Modifier.size(CHECK_SIZE))
+            }
             else -> {
                 val text = label(cell.label)
                 KeyText(text, if (text.codePointCount(0, text.length) > 1) WORD_SIZE else 24.dp, color)

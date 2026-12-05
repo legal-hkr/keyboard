@@ -2,8 +2,11 @@ package sh.hnet.keyboard.layout
 
 import java.util.Locale
 
-/** A keyboard the language key cycles through (SPEC §3.11): a language with its layout, named in its own language for the space bar. */
-data class Keyboard(val tag: String, val locale: Locale, val name: String, val layout: LayoutSpec)
+/** A keyboard the language key cycles through (SPEC §3.11): a language with its layout, named in its own language for the space bar; [partner] is the phone's language when this one is typed together with it. */
+data class Keyboard(val tag: String, val locale: Locale, val name: String, val layout: LayoutSpec, val partner: Keyboard? = null)
+
+/** A language on the user's list (SPEC §3.11): its layout (null: the language's first) and whether it is typed together with the phone's language. */
+data class LanguageChoice(val tag: String, val layout: String? = null, val together: Boolean = true)
 
 /**
  * The layout files (`assets/layouts`), read once each through [read] (a file's name to its text), so the keyboard and the tests share one loader.
@@ -18,12 +21,25 @@ class LayoutStore(private val read: (String) -> String) {
     /** The symbols' pages, the keypads and the editing panel, by name. */
     val extras: Map<String, LayoutSpec> by lazy { EXTRAS.associateWith(::layout) }
 
-    /** The keyboard for a language: the shipped one whose tag matches [language], else English (SPEC §3.11; the user's own list comes with the languages' stage). */
-    fun keyboardFor(language: String): Keyboard {
+    /** The keyboard for a language alone: the shipped one whose tag matches [language], else English. */
+    fun keyboardFor(language: String, layoutId: String? = null): Keyboard {
         val entry = index.languages.firstOrNull { it.tag == language } ?: index.languages.first { it.tag == FALLBACK }
         val locale = Locale.forLanguageTag(entry.tag)
         val name = locale.getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) }
-        return Keyboard(entry.tag, locale, name, layout(entry.layouts.first()))
+        return Keyboard(entry.tag, locale, name, layout(layoutId?.takeIf { it in entry.layouts } ?: entry.layouts.first()))
+    }
+
+    /**
+     * The keyboards of the user's list, in its order (SPEC §3.11). The phone's language ([phone], read live) is typed alone; any other is typed together with it, unless turned off, and only while the phone's language is on the list too (owner, 4 Dec 2026). Languages without a layout are left out; an empty list gives English.
+     */
+    fun keyboards(choices: List<LanguageChoice>, phone: String): List<Keyboard> {
+        val shipped = choices.filter { choice -> index.languages.any { it.tag == choice.tag } }.distinctBy { it.tag }.ifEmpty { listOf(LanguageChoice(FALLBACK)) }
+        val alone = shipped.associate { it.tag to keyboardFor(it.tag, it.layout) }
+        val partner = alone[phone]
+        return shipped.map { choice ->
+            val own = alone.getValue(choice.tag)
+            if (partner != null && choice.tag != phone && choice.together) own.copy(partner = partner) else own
+        }
     }
 
     companion object {
