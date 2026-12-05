@@ -1,0 +1,10 @@
+{
+  "id": "number",
+  "name": "",
+  "rows": [
+    ["1", "2", "3", {"t": "delete"}],
+    ["4", "5", "6", {"c": "-", "l": "−", "if": "signed", "st": "function"}],
+    ["7", "8", "9", {"c": ",", "if": "decimal", "st": "function"}],
+    [{"t": "empty"}, "0", {"c": ".", "if": "decimal", "st": "function"}, {"t": "action"}]
+  ]
+}

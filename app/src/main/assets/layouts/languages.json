@@ -1,0 +1,6 @@
+{
+  "languages": [
+    { "tag": "pl", "layouts": ["qwerty_pl"], "subtype": 1001 },
+    { "tag": "en", "layouts": ["qwerty_us"], "subtype": 1002 }
+  ]
+}
