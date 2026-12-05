@@ -1,5 +1,6 @@
 package sh.hnet.keyboard.ime
 
+import android.R as AndroidR
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
@@ -26,11 +27,14 @@ private class FakeField(text: String = "") : TextTarget {
     var start = text.length
     var end = text.length
     val keys = mutableListOf<Int>()
+    val metas = mutableListOf<Int>()
     val actions = mutableListOf<Int>()
     var enters = 0
     var reportsText = true
 
     override fun before(length: Int): CharSequence? = if (reportsText) text.substring(maxOf(0, start - length), start) else null
+
+    override fun after(length: Int): CharSequence? = if (reportsText) text.substring(end, minOf(text.length, end + length)) else null
 
     override fun around(length: Int): Around? {
         if (!reportsText) return null
@@ -52,6 +56,7 @@ private class FakeField(text: String = "") : TextTarget {
 
     override fun key(code: Int, meta: Int) {
         keys += code
+        metas += meta
         if (code == KeyEvent.KEYCODE_DEL && start > 0 && start == end) deleteBefore(1)
     }
 
@@ -63,6 +68,12 @@ private class FakeField(text: String = "") : TextTarget {
 
     override fun action(id: Int) {
         actions += id
+    }
+
+    val menus = mutableListOf<Int>()
+
+    override fun menu(id: Int) {
+        menus += id
     }
 
     override fun select(start: Int, end: Int) {
@@ -99,6 +110,8 @@ class KeyboardControllerTest {
     }
 
     private fun box(text: String): KeyBox = controller.geometry!!.keys.first { it.key.text.equals(text, ignoreCase = true) && it.key.kind == KeyKind.CHAR }
+
+    private fun edit(command: String): KeyBox = controller.geometry!!.keys.first { it.key.kind == KeyKind.EDIT && it.key.text == command }
 
     private fun box(kind: KeyKind): KeyBox = controller.geometry!!.keys.first { it.key.kind == kind }
 
@@ -445,6 +458,104 @@ class KeyboardControllerTest {
         val pause = box(KeyKind.PAUSE)
         val layout = controller.popup(pause)!!
         assertEquals(76f, layout.cells[0][0].width, 0.01f)
+    }
+
+    @Test
+    fun `the Editing tool opens the editing panel and ABC goes back where it came from`() {
+        start(InputType.TYPE_CLASS_NUMBER)
+        controller.toggleEditing()
+        assertEquals(PanelKind.EDITING, controller.panel)
+        tap(box(KeyKind.LETTERS))
+        assertEquals(PanelKind.KEYPAD, controller.panel)
+        controller.toggleEditing()
+        controller.toggleEditing()
+        assertEquals(PanelKind.KEYPAD, controller.panel)
+    }
+
+    @Test
+    fun `the editing panel's moves are the field's keys, Select adds Shift`() {
+        field.commit("ab")
+        field.select(1, 1)
+        start(InputType.TYPE_CLASS_TEXT)
+        controller.toggleEditing()
+        tap(edit("left"))
+        tap(edit("select"))
+        assertTrue(controller.selectMode)
+        tap(edit("text_end"))
+        assertEquals(listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MOVE_END), field.keys)
+        assertEquals(listOf(0, KeyEvent.META_SHIFT_ON or KeyEvent.META_CTRL_ON), field.metas)
+        tap(box(KeyKind.LETTERS))
+        assertFalse(controller.selectMode)
+    }
+
+    @Test
+    fun `Copy and Cut need a selection, Paste and Select all don't`() {
+        field.commit("abc")
+        start(InputType.TYPE_CLASS_TEXT)
+        controller.toggleEditing()
+        tap(edit("copy"))
+        tap(edit("paste"))
+        tap(edit("select_all"))
+        assertFalse(controller.hasSelection)
+        controller.selectionChanged(0, 3)
+        assertTrue(controller.hasSelection)
+        tap(edit("cut"))
+        assertEquals(listOf(AndroidR.id.paste, AndroidR.id.selectAll, AndroidR.id.cut), field.menus)
+    }
+
+    @Test
+    fun `no arrow past the text's edge, where it would move the focus away`() {
+        field.commit("ab")
+        start(InputType.TYPE_CLASS_TEXT)
+        controller.toggleEditing()
+        tap(edit("right"))
+        tap(edit("down"))
+        tap(edit("text_end"))
+        assertTrue(field.keys.isEmpty())
+        tap(edit("left"))
+        assertEquals(listOf(KeyEvent.KEYCODE_DPAD_LEFT), field.keys)
+    }
+
+    @Test
+    fun `Copy and Cut do nothing in a password, and a disabled key doesn't press`() {
+        field.commit("abc")
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        controller.toggleEditing()
+        controller.selectionChanged(0, 3)
+        assertFalse(controller.canCopy)
+        val copy = edit("copy")
+        controller.down(100, copy.touch.centerX, copy.touch.centerY, now)
+        assertTrue(controller.pressed.isEmpty())
+        controller.up(100, now + 50)
+        assertTrue(field.menus.isEmpty())
+    }
+
+    @Test
+    fun `Shift follows a held editing move once the finger lifts`() {
+        field.commit("Tak. ab")
+        start()
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+        controller.toggleEditing()
+        val left = edit("left")
+        controller.down(100, left.touch.centerX, left.touch.centerY, now)
+        // The field moved the cursor before "ab" and reports it while the finger is still down
+        field.select(5, 5)
+        controller.selectionChanged(5, 5)
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+        controller.up(100, now + 50)
+        assertEquals(ShiftMode.ONCE, controller.shiftMode)
+    }
+
+    @Test
+    fun `the symbols' way back to the letters survives the editing panel`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.SYMBOLS))
+        tap(box("@"))
+        controller.toggleEditing()
+        controller.toggleEditing()
+        assertEquals(PanelKind.SYMBOLS, controller.panel)
+        tap(box(KeyKind.SPACE))
+        assertEquals(PanelKind.LETTERS, controller.panel)
     }
 
     private companion object {

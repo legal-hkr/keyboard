@@ -60,7 +60,7 @@ sealed interface TouchEffect {
 
     data object PopupClosed : TouchEffect
 
-    /** Delete held (SPEC §3.10): one more character, or a whole word after a while. */
+    /** A repeating key held (SPEC §3.10, §14): Delete's one more character, or a whole word after a while; an editing move once more. */
     data class Repeat(val box: KeyBox, val word: Boolean) : TouchEffect
 
     data object TrackpadStarted : TouchEffect
@@ -81,7 +81,7 @@ sealed interface TouchEffect {
 }
 
 /**
- * Touches on the keys area turned into the keyboard's actions (SPEC §3.3–§3.10, §8.5, §9), pure so every rule is tested without a screen: one owner for the whole area, so a touch anywhere goes to a key, a press can slide to the next key, fast typists roll from key to key, a held key opens its popup with a dead zone, the space bar holds or drags into the trackpad, `?123` slides into the symbols, Delete repeats and Shift chords.
+ * Touches on the keys area turned into the keyboard's actions (SPEC §3.3–§3.10, §8.5, §9), pure so every rule is tested without a screen: one owner for the whole area, so a touch anywhere goes to a key, a press can slide to the next key, fast typists roll from key to key, a held key opens its popup with a dead zone, the space bar holds or drags into the trackpad, `?123` slides into the symbols, Delete and the editing moves repeat and Shift chords.
  *
  * Times are the events' own (milliseconds); the keyboard calls [tick] at [nextDeadline] for long presses and repeats. Each call returns the effects in order.
  */
@@ -143,13 +143,13 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
         pointers[id] = pointer
         box ?: return effects
         effects += TouchEffect.Pressed(box)
-        pointer.deadline = when (box.key.kind) {
-            KeyKind.SHIFT -> {
+        pointer.deadline = when {
+            box.key.kind == KeyKind.SHIFT -> {
                 effects += TouchEffect.ShiftDown(time)
                 null
             }
-            KeyKind.DELETE -> time + REPEAT_START_MS
-            KeyKind.SPACE, KeyKind.LANGUAGE -> time + config.longPressMs
+            box.key.repeats -> time + REPEAT_START_MS
+            box.key.kind == KeyKind.SPACE || box.key.kind == KeyKind.LANGUAGE -> time + config.longPressMs
             else -> if (box.key.popup.isEmpty) null else time + config.longPressMs
         }
         return effects
@@ -212,7 +212,8 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                 when (box.key.kind) {
                     KeyKind.CHAR, KeyKind.PAUSE -> effects += TouchEffect.Type(box, box.key.text)
                     KeyKind.SHIFT -> effects += TouchEffect.ShiftUp(time)
-                    KeyKind.DELETE -> if (!pointer.repeated) effects += TouchEffect.Tap(box)
+                    // A key that repeated was its own taps
+                    KeyKind.DELETE, KeyKind.EDIT -> if (!pointer.repeated) effects += TouchEffect.Tap(box)
                     KeyKind.EMPTY -> Unit
                     else -> effects += TouchEffect.Tap(box)
                 }
@@ -253,15 +254,16 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
             val deadline = pointer.deadline ?: continue
             if (deadline > time || pointer.mode != Mode.PRESS) continue
             val box = pointer.box ?: continue
-            when (box.key.kind) {
-                KeyKind.DELETE -> {
+            when {
+                box.key.repeats -> {
                     pointer.repeated = true
-                    val word = time - pointer.downTime >= WORDS_AFTER_MS
+                    // Only Delete goes on to whole words
+                    val word = box.key.kind == KeyKind.DELETE && time - pointer.downTime >= WORDS_AFTER_MS
                     effects += TouchEffect.Repeat(box, word)
                     // From now, not from the missed deadline: a late tick doesn't burst
                     pointer.deadline = time + if (word) WORDS_EVERY_MS else REPEAT_EVERY_MS
                 }
-                KeyKind.SPACE -> {
+                box.key.kind == KeyKind.SPACE -> {
                     pointer.deadline = null
                     val layout = if (box.key.popup.isEmpty) null else host.popup(box)
                     if (layout == null) {

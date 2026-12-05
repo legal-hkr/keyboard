@@ -72,4 +72,21 @@
     <string name="content_description_action_done">Gotowe</string>
     <string name="label_key_pause">Pauza</string>
     <string name="label_key_wait">Czekanie</string>
+
+    <!-- Stage 1d: the tools row and the editing panel -->
+    <string name="tooltip_editing">Edycja</string>
+    <string name="label_edit_select">Zaznacz</string>
+    <string name="label_edit_select_all">Wszystko</string>
+    <string name="content_description_edit_select_all">Zaznacz wszystko</string>
+    <string name="label_edit_copy">Kopiuj</string>
+    <string name="label_edit_cut">Wytnij</string>
+    <string name="label_edit_paste">Wklej</string>
+    <string name="content_description_edit_left">W lewo</string>
+    <string name="content_description_edit_right">W prawo</string>
+    <string name="content_description_edit_up">W górę</string>
+    <string name="content_description_edit_down">W dół</string>
+    <string name="content_description_edit_line_start">Początek wiersza</string>
+    <string name="content_description_edit_line_end">Koniec wiersza</string>
+    <string name="content_description_edit_text_start">Początek tekstu</string>
+    <string name="content_description_edit_text_end">Koniec tekstu</string>
 </resources>

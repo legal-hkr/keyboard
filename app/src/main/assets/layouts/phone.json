@@ -2,9 +2,9 @@
   "id": "phone",
   "name": "",
   "rows": [
-    [{"c": "+", "w": 0.75, "st": "function"}, "1", {"c": "2", "s": "ABC"}, {"c": "3", "s": "DEF"}, {"t": "delete"}],
+    [{"c": ",", "w": 0.75, "st": "function"}, {"c": "1", "s": ""}, {"c": "2", "s": "ABC"}, {"c": "3", "s": "DEF"}, {"t": "delete"}],
     [{"c": "(", "w": 0.75, "st": "function"}, {"c": "4", "s": "GHI"}, {"c": "5", "s": "JKL"}, {"c": "6", "s": "MNO"}, {"t": "pause", "l": "@pause", "p": ["@wait"]}],
     [{"c": ")", "w": 0.75, "st": "function"}, {"c": "7", "s": "PQRS"}, {"c": "8", "s": "TUV"}, {"c": "9", "s": "WXYZ"}, {"t": "space", "p": ["-"]}],
-    [{"t": "letters", "l": "ABC", "w": 0.75, "if": "text"}, {"c": "*", "st": "function"}, {"c": "0", "p": ["+"]}, {"c": "#", "st": "function"}, {"t": "action"}]
+    [{"t": "letters", "l": "ABC", "w": 0.75, "if": "text"}, {"c": "*", "st": "function"}, {"c": "0", "s": "+", "p": ["+"]}, {"c": "#", "st": "function"}, {"t": "action"}]
   ]
 }

@@ -43,6 +43,8 @@ data class Key(
     val cased: Boolean = false,
     /** `?123` on the letters: sliding off it types a symbol and comes back (SPEC §9.3); not the symbols' own `?123`, nor the letters' one that leads back to a keypad (review). */
     val slides: Boolean = false,
+    /** Held, the key repeats (Delete, SPEC §3.10; the editing panel's moves, §14). */
+    val repeats: Boolean = false,
 )
 
 /**
@@ -62,7 +64,7 @@ object Casing {
 data class PanelRow(val keys: List<Key>, val stretch: Boolean = false, val height: Float = 1f)
 
 /** Which keys area is shown (SPEC §2.2). */
-enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD }
+enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD, EDITING }
 
 /**
  * What the keys area shows right now, everything the builder needs: the layout, the field, Shift, the settings that change keys (SPEC §3.4, §3.6, §3.8) and how many keyboards the language key cycles.
@@ -105,6 +107,7 @@ object Panels {
             PanelKind.SYMBOLS -> symbolPage(input, input.extras["symbols"], next)
             PanelKind.SYMBOLS_MORE -> symbolPage(input, input.extras["symbols_more"], next)
             PanelKind.KEYPAD -> keypad(input, next)
+            PanelKind.EDITING -> editing(input, next)
         }
     }
 
@@ -166,6 +169,26 @@ object Panels {
         }
     }
 
+    /** The editing panel (SPEC §14): a grid of commands, `ABC` and Delete; the moves repeat when held. */
+    private fun editing(input: PanelInput, next: () -> Int): List<PanelRow> {
+        val page = input.extras["editing"] ?: return emptyList()
+        return page.rows.map { row ->
+            PanelRow(row.map { spec ->
+                if (spec.kind == KeyKind.EDIT) {
+                    Key(next(), KeyKind.EDIT, spec.text, width = spec.width, style = KeyStyle.FUNCTION, labelSize = LabelSize.WORD, repeats = spec.text in MOVES)
+                } else {
+                    function(input, spec, next())
+                }
+            }, stretch = true)
+        }
+    }
+
+    /** The editing panel's commands that move the cursor, repeated when held (SPEC §14). */
+    val MOVES = setOf("left", "right", "up", "down", "line_start", "line_end", "text_start", "text_end")
+
+    /** The editing panel's commands that need selected text (SPEC §14). */
+    val NEEDS_SELECTION = setOf("copy", "cut")
+
     private fun charOrFunction(input: PanelInput, spec: KeySpec, id: Int, choices: List<String>): Key {
         if (spec.kind != KeyKind.CHAR) return function(input, spec, id)
         val letters = input.kind == PanelKind.LETTERS
@@ -185,6 +208,7 @@ object Panels {
 
     private fun function(input: PanelInput, spec: KeySpec, id: Int): Key = when (spec.kind) {
         KeyKind.EMPTY -> Key(id, KeyKind.EMPTY, width = spec.width, style = KeyStyle.EMPTY)
+        KeyKind.DELETE -> Key(id, KeyKind.DELETE, width = spec.width, style = KeyStyle.FUNCTION, repeats = true)
         KeyKind.ACTION -> actionKey(input.field, id, spec.width)
         // A keypad's space may carry a long press of its own (the phone keypad's "-", SPEC §5); the letters' space bar holds for the trackpad
         KeyKind.SPACE -> Key(id, KeyKind.SPACE, " ", popup = Popup.of(spec.popup), width = spec.width, style = KeyStyle.SPACE)

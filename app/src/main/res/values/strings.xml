@@ -73,4 +73,21 @@
     <string name="content_description_action_done">Done</string>
     <string name="label_key_pause">Pause</string>
     <string name="label_key_wait">Wait</string>
+
+    <!-- Stage 1d: the tools row and the editing panel -->
+    <string name="tooltip_editing">Editing</string>
+    <string name="label_edit_select">Select</string>
+    <string name="label_edit_select_all">Select all</string>
+    <string name="content_description_edit_select_all">Select all</string>
+    <string name="label_edit_copy">Copy</string>
+    <string name="label_edit_cut">Cut</string>
+    <string name="label_edit_paste">Paste</string>
+    <string name="content_description_edit_left">Left</string>
+    <string name="content_description_edit_right">Right</string>
+    <string name="content_description_edit_up">Up</string>
+    <string name="content_description_edit_down">Down</string>
+    <string name="content_description_edit_line_start">Line start</string>
+    <string name="content_description_edit_line_end">Line end</string>
+    <string name="content_description_edit_text_start">Text start</string>
+    <string name="content_description_edit_text_end">Text end</string>
 </resources>

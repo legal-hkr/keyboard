@@ -32,6 +32,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonColors
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.IconToggleButtonColors
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
@@ -162,6 +164,20 @@ fun TooltipIconButton(@DrawableRes icon: Int, label: String, onClick: () -> Unit
         state = rememberTooltipState(),
     ) {
         IconButton(onClick = onClick, enabled = enabled, colors = colors) {
+            Icon(painterResource(icon), contentDescription = label)
+        }
+    }
+}
+
+/** An icon-only toggle (round on `secondary-container` while checked) with its label as content description and as a tooltip on long press. */
+@Composable
+fun TooltipIconToggleButton(@DrawableRes icon: Int, label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, colors: IconToggleButtonColors = IconButtonDefaults.iconToggleButtonColors()) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconToggleButton(checked = checked, onCheckedChange = onCheckedChange, colors = colors, shapes = IconButtonDefaults.toggleableShapes(checkedShape = CircleShape)) {
             Icon(painterResource(icon), contentDescription = label)
         }
     }

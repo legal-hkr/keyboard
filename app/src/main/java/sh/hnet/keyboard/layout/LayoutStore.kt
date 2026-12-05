@@ -15,7 +15,7 @@ class LayoutStore(private val read: (String) -> String) {
 
     fun layout(id: String): LayoutSpec = layouts.getOrPut(id) { LayoutParser.parse(read("$id.json")) }
 
-    /** The symbols' pages and the keypads, by name. */
+    /** The symbols' pages, the keypads and the editing panel, by name. */
     val extras: Map<String, LayoutSpec> by lazy { EXTRAS.associateWith(::layout) }
 
     /** The keyboard for a language: the shipped one whose tag matches [language], else English (SPEC §3.11; the user's own list comes with the languages' stage). */
@@ -27,7 +27,7 @@ class LayoutStore(private val read: (String) -> String) {
     }
 
     companion object {
-        val EXTRAS = listOf("symbols", "symbols_more", "number", "phone", "datetime", "pin")
+        val EXTRAS = listOf("symbols", "symbols_more", "number", "phone", "datetime", "pin", "editing")
         private const val FALLBACK = "en"
     }
 }

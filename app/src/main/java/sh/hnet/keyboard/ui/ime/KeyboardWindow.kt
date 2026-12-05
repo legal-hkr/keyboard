@@ -20,22 +20,27 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.ime.Measures
 import sh.hnet.keyboard.layout.BubbleMetrics
 import sh.hnet.keyboard.layout.Metrics
+import sh.hnet.keyboard.layout.PanelKind
 import sh.hnet.keyboard.layout.PopupMetrics
 import sh.hnet.keyboard.ui.components.TooltipIconButton
+import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
 
 /** The transparent band above the strip where the top row's key previews rise (SPEC §2.1): part of the window, outside its content and touchable area. */
 val PREVIEW_ZONE = 24.dp
@@ -59,11 +64,16 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                 // The system's navigation area: in an input method's window its hide and switch-keyboard buttons come as the caption bar, not the navigation bar (owner's test, 5 Dec 2026)
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))),
         ) {
-            Strip(strip, unlocked, onOpenSettings)
-            if (keysShown) {
+            val editing = controller.panel == PanelKind.EDITING
+            Strip(strip, editing, unlocked, onEditing = controller::toggleEditing, onOpenSettings = onOpenSettings)
+            // With a physical keyboard the keys stay hidden, but the editing panel opens from its tool
+            if (keysShown || editing) {
                 // As tall as the panel's rows: four, or with the number row a fifth at 0.8 (SPEC §3.8)
                 val rows = controller.rows.sumOf { it.height.toDouble() }.toFloat().takeIf { it > 0f } ?: DEFAULT_ROWS
-                KeySurface(controller, measures, PADDING + pitch * rows + PADDING)
+                // The keys follow their layout's direction, not the phone's language (all shipped layouts run left to right; RTL layouts come with the languages' stage)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    KeySurface(controller, measures, PADDING + pitch * rows + PADDING)
+                }
             }
         }
     }
@@ -91,21 +101,33 @@ private fun measures(density: Density, pitch: Dp, strip: Dp): Measures = with(de
 }
 
 /**
- * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly once the other tools join; the Settings tool always last, at the end. Before the first unlock it is left out, since the app's pages can't open then.
+ * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, unlocked: Boolean, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, editing: Boolean, unlocked: Boolean, onEditing: () -> Unit, onOpenSettings: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp),
-        horizontalArrangement = Arrangement.End,
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        TooltipIconToggleButton(
+            R.drawable.ic_open_with,
+            stringResource(R.string.tooltip_editing),
+            checked = editing,
+            onCheckedChange = { onEditing() },
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                contentColor = scheme.onSurfaceVariant,
+                checkedContainerColor = scheme.secondaryContainer,
+                checkedContentColor = scheme.onSecondaryContainer,
+            ),
+        )
         if (unlocked) {
             TooltipIconButton(
                 R.drawable.ic_settings,
                 stringResource(R.string.tooltip_settings),
                 onOpenSettings,
-                colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.onSurfaceVariant),
             )
         }
     }

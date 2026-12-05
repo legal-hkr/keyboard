@@ -237,4 +237,21 @@ class TouchMachineTest {
         machine.down(1, shift.touch.centerX, shift.touch.centerY, 0)
         assertEquals(listOf(TouchEffect.ShiftCanceled, Released(shift)), machine.cancel())
     }
+
+    @Test
+    fun `an editing move held repeats at an even pace, never by words`() {
+        val editing = Geometry.place(Panels.build(Fixtures.input(kind = PanelKind.EDITING)), 360f, Fixtures.METRICS)
+        host.shown = editing
+        val left = editing.keys.first { it.key.kind == KeyKind.EDIT && it.key.text == "left" }
+        machine.down(1, left.touch.centerX, left.touch.centerY, 0)
+        assertEquals(listOf(Repeat(left, false)), machine.tick(400))
+        assertEquals(listOf(Repeat(left, false)), machine.tick(2000))
+        assertEquals(2050L, machine.nextDeadline())
+        assertEquals(listOf(Released(left)), machine.up(1, 2010))
+        // Copy doesn't repeat: a tap
+        val copy = editing.keys.first { it.key.text == "copy" }
+        machine.down(2, copy.touch.centerX, copy.touch.centerY, 3000)
+        assertEquals(null, machine.nextDeadline())
+        assertEquals(listOf(Tap(copy), Released(copy)), machine.up(2, 3500))
+    }
 }

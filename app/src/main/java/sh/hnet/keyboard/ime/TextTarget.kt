@@ -10,6 +10,9 @@ interface TextTarget {
     /** Up to [length] characters before the cursor (before the selection's start); null when the app doesn't say. */
     fun before(length: Int): CharSequence?
 
+    /** Up to [length] characters after the cursor (after the selection's end); null when the app doesn't say. */
+    fun after(length: Int): CharSequence?
+
     /** The text around the selection, [length] characters each side beyond it; null when the app doesn't say. */
     fun around(length: Int): Around?
 
@@ -30,6 +33,9 @@ interface TextTarget {
 
     /** The field's editor action (`EditorInfo.IME_ACTION_*`). */
     fun action(id: Int)
+
+    /** One of the field's own text commands (`android.R.id.selectAll`, `copy`, `cut`, `paste`). */
+    fun menu(id: Int)
 
     /** Sets the selection; [start] is its anchor, so [start] past [end] selects backward. */
     fun select(start: Int, end: Int)

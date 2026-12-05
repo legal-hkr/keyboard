@@ -195,4 +195,32 @@ class PanelsTest {
         val all = keys(Panels.build(Fixtures.input(numberRow = true)))
         assertEquals(all.size, all.map { it.id }.toSet().size)
     }
+
+    @Test
+    fun `the editing panel is a grid of four with ABC and a wide Delete`() {
+        val rows = Panels.build(Fixtures.input(kind = PanelKind.EDITING))
+        assertEquals(4, rows.size)
+        assertTrue(rows.all { it.stretch && it.keys.sumOf { key -> key.width.toDouble() } == 4.0 })
+        assertEquals(listOf("line_start", "up", "line_end", "select_all"), rows[0].keys.map { it.text })
+        val bottom = rows[3].keys
+        assertEquals(listOf(KeyKind.LETTERS, KeyKind.DELETE, KeyKind.EDIT), bottom.map { it.kind })
+        assertEquals(2f, bottom[1].width)
+        assertTrue(keys(rows).filter { it.kind == KeyKind.EDIT }.all { it.repeats == (it.text in Panels.MOVES) })
+        assertTrue(bottom[1].repeats)
+    }
+
+    @Test
+    fun `the phone keypad's digits all stand level, 1 with a blank line and 0 with its plus`() {
+        val digits = keys(Panels.build(Fixtures.input(kind = PanelKind.KEYPAD, field = field(InputType.TYPE_CLASS_PHONE)))).filter { it.text.length == 1 && it.text[0].isDigit() }
+        assertEquals(10, digits.size)
+        assertTrue(digits.all { it.sub != null })
+        assertEquals("", digits.first { it.text == "1" }.sub)
+        assertEquals("+", digits.first { it.text == "0" }.sub)
+    }
+
+    @Test
+    fun `the phone keypad's first key is the dial pause, plus is on 0`() {
+        val first = Panels.build(Fixtures.input(kind = PanelKind.KEYPAD, field = field(InputType.TYPE_CLASS_PHONE)))[0].keys[0]
+        assertEquals(Panels.PAUSE, first.text)
+    }
 }

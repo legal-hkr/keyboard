@@ -38,10 +38,13 @@ enum class KeyKind {
 
     /** A slot left empty (a number keypad's sign or decimal key the field doesn't take). */
     EMPTY,
+
+    /** The editing panel's commands (SPEC §14), named by the key's text: the arrows, line and text start and end, select, select all, copy, cut, paste. */
+    EDIT,
 }
 
 /**
- * One key as a layout file gives it. [text] is what a [KeyKind.CHAR] key types; [label] what it shows when that differs (`zł`); [popup] the long-press choices, the first one the default (SPEC §3.4); [sub] the phone keypad's letters under a digit; [width] in pitches.
+ * One key as a layout file gives it. [text] is what a [KeyKind.CHAR] key types; [label] what it shows when that differs (`zł`); [popup] the long-press choices, the first one the default (SPEC §3.4); [sub] the phone keypad's letters under a digit (empty: a blank line, so a digit without letters stands level with the others); [width] in pitches.
  */
 data class KeySpec(
     val kind: KeyKind,

@@ -1,0 +1,10 @@
+{
+  "id": "editing",
+  "name": "",
+  "rows": [
+    [{"t": "edit", "c": "line_start"}, {"t": "edit", "c": "up"}, {"t": "edit", "c": "line_end"}, {"t": "edit", "c": "select_all"}],
+    [{"t": "edit", "c": "left"}, {"t": "edit", "c": "select"}, {"t": "edit", "c": "right"}, {"t": "edit", "c": "copy"}],
+    [{"t": "edit", "c": "text_start"}, {"t": "edit", "c": "down"}, {"t": "edit", "c": "text_end"}, {"t": "edit", "c": "cut"}],
+    [{"t": "letters", "l": "ABC"}, {"t": "delete", "w": 2}, {"t": "edit", "c": "paste"}]
+  ]
+}

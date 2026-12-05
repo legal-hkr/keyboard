@@ -1,5 +1,6 @@
 package sh.hnet.keyboard.ime
 
+import android.R as AndroidR
 import android.view.KeyEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -22,6 +23,7 @@ import sh.hnet.keyboard.input.TouchHost
 import sh.hnet.keyboard.input.TouchMachine
 import sh.hnet.keyboard.layout.BubbleMetrics
 import sh.hnet.keyboard.layout.Casing
+import sh.hnet.keyboard.layout.Key
 import sh.hnet.keyboard.layout.Geometry
 import sh.hnet.keyboard.layout.KeyBox
 import sh.hnet.keyboard.layout.KeyGeometry
@@ -115,6 +117,17 @@ class KeyboardController(
     var trackpad by mutableStateOf(false)
         private set
 
+    /** The editing panel's Select is on: its moves extend the selection (SPEC §14). */
+    var selectMode by mutableStateOf(false)
+        private set
+
+    /** Some text is selected. */
+    var hasSelection by mutableStateOf(false)
+        private set
+
+    /** The editing panel's Copy and Cut work (SPEC §14): text is selected, and not in a password, which Android never copies. */
+    val canCopy: Boolean get() = hasSelection && !this.field.password
+
     /** When the touch machine next needs [tick]. */
     var deadline: Long? by mutableStateOf(null)
         private set
@@ -136,9 +149,23 @@ class KeyboardController(
     private var steps: CursorSteps? = null
     private var builtUpper = false
 
-    // The field's selection as last reported (-1: unknown)
+    // The field's selection as last reported or followed (-1: unknown)
     private var selectionStart = -1
+        set(value) {
+            field = value
+            hasSelection = value >= 0 && value != selectionEnd
+        }
     private var selectionEnd = -1
+        set(value) {
+            field = value
+            hasSelection = selectionStart >= 0 && selectionStart != value
+        }
+
+    /** The panel the editing panel came from, where `ABC` and the Editing tool lead back (SPEC §2.2). */
+    private var beforeEditing = PanelKind.LETTERS
+
+    /** The app reported a selection while a finger was down: Shift is recomputed once the fingers lift (review: a held editing move left it stale). */
+    private var capitalsStale = false
 
     /** The letters were opened from a keypad's `ABC` (SPEC §5). */
     private var fromKeypad = false
@@ -186,6 +213,7 @@ class KeyboardController(
         this.field = field
         shift.reset()
         panel = if (field.keypad == Keypad.LETTERS) PanelKind.LETTERS else PanelKind.KEYPAD
+        selectMode = false
         fromKeypad = false
         lettersAfterSpace = false
         lastSpace = null
@@ -220,7 +248,7 @@ class KeyboardController(
         selectionEnd = end
         // The cursor moved elsewhere: a space typed there is not a double space (review)
         lastSpace = null
-        if (!machine.active) updateCapitals()
+        if (machine.active) capitalsStale = true else updateCapitals()
     }
 
     fun resize(width: Float, measures: Measures) {
@@ -238,6 +266,17 @@ class KeyboardController(
         machine.config = touchConfig()
         build()
         updateCapitals()
+    }
+
+    /** The strip's Editing tool (SPEC §7.1, §14): the editing panel, or back from it. */
+    fun toggleEditing() {
+        apply(machine.cancel())
+        if (panel == PanelKind.EDITING) {
+            showPanel(beforeEditing)
+        } else {
+            beforeEditing = panel
+            showPanel(PanelKind.EDITING)
+        }
     }
 
     /** The bubble's 70 ms after the finger lifted are over (SPEC §3.5). */
@@ -262,12 +301,15 @@ class KeyboardController(
 
     private fun apply(effects: List<TouchEffect>) {
         for (effect in effects) effect(effect)
+        if (capitalsStale && !machine.active) updateCapitals()
         deadline = machine.nextDeadline()
     }
 
     private fun effect(effect: TouchEffect) {
         when (effect) {
             is TouchEffect.Pressed -> {
+                // Copy and Cut while they can't act: no press and no vibration, like a disabled control (review)
+                if (!enabled(effect.box.key)) return
                 pressed[effect.box.key.id] = true
                 feedback.keyDown()
                 // A new key's bubble replaces the last one at once (SPEC §3.5)
@@ -299,7 +341,11 @@ class KeyboardController(
             }
             is TouchEffect.PopupSelected -> popup = popup?.copy(selected = effect.cell)
             TouchEffect.PopupClosed -> popup = null
-            is TouchEffect.Repeat -> if (effect.word) deleteWord() else deleteCharacter()
+            is TouchEffect.Repeat -> when {
+                effect.box.key.kind == KeyKind.EDIT -> edit(effect.box.key.text)
+                effect.word -> deleteWord()
+                else -> deleteCharacter()
+            }
             TouchEffect.TrackpadStarted -> {
                 trackpad = true
                 selecting = false
@@ -349,10 +395,14 @@ class KeyboardController(
                 showPanel(PanelKind.SYMBOLS)
             }
             KeyKind.SYMBOLS_MORE -> showPanel(PanelKind.SYMBOLS_MORE)
-            KeyKind.LETTERS -> {
-                if (panel == PanelKind.KEYPAD) fromKeypad = true
-                showPanel(PanelKind.LETTERS)
+            KeyKind.LETTERS -> when (panel) {
+                PanelKind.EDITING -> showPanel(beforeEditing)
+                else -> {
+                    if (panel == PanelKind.KEYPAD) fromKeypad = true
+                    showPanel(PanelKind.LETTERS)
+                }
             }
+            KeyKind.EDIT -> edit(box.key.text)
             // The language key joins with the user's list of languages (Stage 1e); until then there is one keyboard and no key
             else -> Unit
         }
@@ -489,11 +539,46 @@ class KeyboardController(
         pendingKeys += count
     }
 
+    /** The editing panel's commands (SPEC §14), as the field's own keys and text commands: the moves extend the selection while Select is on. */
+    private fun edit(command: String) {
+        lastSpace = null
+        val meta = if (selectMode) KeyEvent.META_SHIFT_ON else 0
+        when (command) {
+            "left" -> move(KeyEvent.KEYCODE_DPAD_LEFT, meta, back = true)
+            "right" -> move(KeyEvent.KEYCODE_DPAD_RIGHT, meta, back = false)
+            "up" -> move(KeyEvent.KEYCODE_DPAD_UP, meta, back = true)
+            "down" -> move(KeyEvent.KEYCODE_DPAD_DOWN, meta, back = false)
+            "line_start" -> move(KeyEvent.KEYCODE_MOVE_HOME, meta, back = true)
+            "line_end" -> move(KeyEvent.KEYCODE_MOVE_END, meta, back = false)
+            "text_start" -> move(KeyEvent.KEYCODE_MOVE_HOME, meta or KeyEvent.META_CTRL_ON, back = true)
+            "text_end" -> move(KeyEvent.KEYCODE_MOVE_END, meta or KeyEvent.META_CTRL_ON, back = false)
+            "select" -> selectMode = !selectMode
+            "select_all" -> target.menu(AndroidR.id.selectAll)
+            "copy" -> if (canCopy) target.menu(AndroidR.id.copy)
+            "cut" -> if (canCopy) target.menu(AndroidR.id.cut)
+            "paste" -> target.menu(AndroidR.id.paste)
+        }
+    }
+
+    /** A move key, except at the text's edge in its direction with nothing selected: an arrow the field can't use goes on to move the focus to another field (review). Terminals always get it. */
+    private fun move(code: Int, meta: Int, back: Boolean) {
+        if (!field.raw && !hasSelection) {
+            val edge = if (back) target.before(1) else target.after(1)
+            if (edge != null && edge.isEmpty()) return
+        }
+        target.key(code, meta)
+    }
+
+    /** Copy and Cut act only when [canCopy]. */
+    private fun enabled(key: Key): Boolean = key.kind != KeyKind.EDIT || key.text !in Panels.NEEDS_SELECTION || canCopy
+
     // Panels
 
     private fun showPanel(kind: PanelKind) {
-        lettersAfterSpace = false
+        // The editing panel in between keeps the symbols' "a space brings the letters back" (review)
+        if (kind != PanelKind.EDITING && panel != PanelKind.EDITING) lettersAfterSpace = false
         if (kind == panel) return
+        if (panel == PanelKind.EDITING) selectMode = false
         panel = kind
         pressed.clear()
         build()
@@ -530,6 +615,7 @@ class KeyboardController(
 
     /** Automatic capitals for the cursor's place (SPEC §3.3); the app is asked for its text only where the field wants capitals. */
     private fun updateCapitals() {
+        capitalsStale = false
         val capital = TextRules.wantsCapitals(field, settings.autoCapitals) && TextRules.capitalize(target.before(CONTEXT), field, settings.autoCapitals)
         shift.automatic(capital)
         shiftChanged()

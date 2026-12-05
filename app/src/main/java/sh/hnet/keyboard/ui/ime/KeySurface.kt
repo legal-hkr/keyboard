@@ -11,14 +11,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -121,6 +122,8 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
             action = controller.field.action,
             privacy = controller.privacy,
             name = controller.keyboard.name,
+            selectMode = controller.selectMode,
+            canCopy = controller.canCopy,
         )
         // An empty slot (a keypad's sign the field doesn't take) draws nothing and has no node: the places follow the drawn keys (review)
         val drawn = geometry.keys.filter { it.key.style != KeyStyle.EMPTY }
@@ -157,7 +160,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
 }
 
 /** What every key's look depends on besides itself. */
-private data class KeyLook(val shift: ShiftMode, val trackpad: Boolean, val action: Action, val privacy: Privacy, val name: String)
+private data class KeyLook(val shift: ShiftMode, val trackpad: Boolean, val action: Action, val privacy: Privacy, val name: String, val selectMode: Boolean, val canCopy: Boolean)
 
 /** A key's container, content and corners at rest and pressed (SPEC §3.2, §3.3); a corner of null is full round, half the key's height. */
 private data class Style(val container: Color, val pressedContainer: Color, val content: Color, val rest: Dp?, val pressed: Dp?)
@@ -171,6 +174,12 @@ private fun KeyView(box: KeyBox, pressed: Boolean, look: KeyLook) {
             ShiftMode.OFF -> Style(scheme.secondaryContainer, scheme.secondaryContainer, scheme.onSecondaryContainer, 16.dp, null)
             ShiftMode.ONCE -> Style(scheme.primaryContainer, scheme.primaryContainer, scheme.onPrimaryContainer, null, null)
             ShiftMode.LOCKED -> Style(scheme.primary, scheme.primary, scheme.onPrimary, null, null)
+        }
+        // The editing panel's Select while on; Copy and Cut with nothing selected, in the components' disabled look (SPEC §14)
+        key.kind == KeyKind.EDIT && key.text == "select" && look.selectMode -> Style(scheme.primaryContainer, scheme.primaryContainer, scheme.onPrimaryContainer, null, null)
+        key.kind == KeyKind.EDIT && key.text in Panels.NEEDS_SELECTION && !look.canCopy -> {
+            val disabled = ButtonDefaults.filledTonalButtonColors()
+            Style(disabled.disabledContainerColor, disabled.disabledContainerColor, disabled.disabledContentColor, 16.dp, 16.dp)
         }
         key.style == KeyStyle.FUNCTION -> Style(scheme.secondaryContainer, scheme.secondaryContainer, scheme.onSecondaryContainer, 16.dp, null)
         key.style == KeyStyle.SPACE -> Style(scheme.surfaceBright, scheme.secondaryContainer, scheme.onSurfaceVariant, null, 16.dp)
@@ -213,6 +222,7 @@ private fun KeyContent(key: Key, look: KeyLook, color: Color) {
         KeyKind.ACTION -> KeyIcon(actionIcon(look.action), color)
         KeyKind.SPACE -> SpaceLabel(look, color)
         KeyKind.EMPTY, KeyKind.LANGUAGE -> Unit
+        KeyKind.EDIT -> EditContent(key.text, color)
         else -> Box(Modifier.fillMaxSize()) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 KeyText(label(key.label), labelSize(key.labelSize), color)
@@ -264,6 +274,62 @@ private fun KeyText(text: String, size: Dp, color: Color, modifier: Modifier = M
         style = style.copy(fontSize = fontSize, lineHeight = fontSize),
     )
 }
+
+/** An editing command's icon, and its label for those that have one (SPEC §14: Select and the right column). */
+@Composable
+private fun EditContent(command: String, color: Color) {
+    val icon = EDIT_ICONS[command] ?: return
+    val label = editLabel(command)
+    if (label == null) {
+        KeyIcon(icon, color)
+        return
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+        KeyText(label, 12.dp, color, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun editLabel(command: String): String? = when (command) {
+    "select" -> stringResource(R.string.label_edit_select)
+    "select_all" -> stringResource(R.string.label_edit_select_all)
+    "copy" -> stringResource(R.string.label_edit_copy)
+    "cut" -> stringResource(R.string.label_edit_cut)
+    "paste" -> stringResource(R.string.label_edit_paste)
+    else -> null
+}
+
+@Composable
+private fun editDescription(command: String): String = when (command) {
+    "left" -> stringResource(R.string.content_description_edit_left)
+    "right" -> stringResource(R.string.content_description_edit_right)
+    "up" -> stringResource(R.string.content_description_edit_up)
+    "down" -> stringResource(R.string.content_description_edit_down)
+    "line_start" -> stringResource(R.string.content_description_edit_line_start)
+    "line_end" -> stringResource(R.string.content_description_edit_line_end)
+    "text_start" -> stringResource(R.string.content_description_edit_text_start)
+    "text_end" -> stringResource(R.string.content_description_edit_text_end)
+    // "Wszystko" on the key, "Zaznacz wszystko" said (SPEC §23)
+    "select_all" -> stringResource(R.string.content_description_edit_select_all)
+    else -> editLabel(command).orEmpty()
+}
+
+private val EDIT_ICONS = mapOf(
+    "left" to R.drawable.ic_keyboard_arrow_left,
+    "right" to R.drawable.ic_keyboard_arrow_right,
+    "up" to R.drawable.ic_keyboard_arrow_up,
+    "down" to R.drawable.ic_keyboard_arrow_down,
+    "line_start" to R.drawable.ic_first_page,
+    "line_end" to R.drawable.ic_last_page,
+    "text_start" to R.drawable.ic_vertical_align_top,
+    "text_end" to R.drawable.ic_vertical_align_bottom,
+    "select" to R.drawable.ic_select,
+    "select_all" to R.drawable.ic_select_all,
+    "copy" to R.drawable.ic_content_copy,
+    "cut" to R.drawable.ic_content_cut,
+    "paste" to R.drawable.ic_content_paste,
+)
 
 /** SPEC §3.2, §3.8, §5: letters 24 dp, the number row 20, keypad digits 28, words such as `?123` 14. */
 private fun labelSize(size: LabelSize): Dp = when (size) {
@@ -321,6 +387,7 @@ private fun Modifier.keyDescription(key: Key, look: KeyLook): Modifier {
                 Action.DONE -> R.string.content_description_action_done
             },
         )
+        KeyKind.EDIT -> editDescription(key.text)
         else -> return this
     }
     return semantics { contentDescription = description }
@@ -392,7 +459,7 @@ private fun Floating(area: Area, modifier: Modifier = Modifier, content: @Compos
     val density = LocalDensity.current
     Box(
         Modifier
-            .offset { IntOffset(area.left.roundToInt(), area.top.roundToInt()) }
+            .absoluteOffset { IntOffset(area.left.roundToInt(), area.top.roundToInt()) }
             .size(with(density) { area.width.toDp() }, with(density) { area.height.toDp() })
             .then(modifier),
     ) {
