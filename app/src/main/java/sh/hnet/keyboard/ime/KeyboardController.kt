@@ -312,6 +312,8 @@ class KeyboardController(
 
     fun update(settings: KeyboardSettings) {
         if (settings == this.settings) return
+        // The keys change under no finger (review: Settings beside the keyboard in split screen)
+        if (machine.active) apply(machine.cancel())
         this.settings = settings
         machine.config = touchConfig()
         build()
@@ -454,15 +456,26 @@ class KeyboardController(
                 pressed.remove(effect.box.key.id)
                 preview?.takeIf { it.held && it.box.key.id == effect.box.key.id }?.let { preview = it.copy(held = false) }
             }
-            is TouchEffect.Type -> type(effect.box, effect.text)
-            is TouchEffect.Tap -> tap(effect.box)
-            is TouchEffect.Choose -> choose(effect.box, effect.cell)
+            is TouchEffect.Type -> {
+                feedback.keyUp(effect.box.key.kind)
+                type(effect.box, effect.text)
+            }
+            is TouchEffect.Tap -> {
+                // A disabled Copy or Cut makes no sound either (review)
+                if (enabled(effect.box.key)) feedback.keyUp(effect.box.key.kind)
+                tap(effect.box)
+            }
+            is TouchEffect.Choose -> {
+                feedback.keyUp(effect.box.key.kind)
+                choose(effect.box, effect.cell)
+            }
             is TouchEffect.ShiftDown -> {
                 shift.down()
                 shiftChanged()
             }
             is TouchEffect.ShiftUp -> {
-                shift.up(effect.time)
+                // A tap sounds like any key's; Shift held for capitals sounds with the letters (review)
+                if (shift.up(effect.time)) feedback.keyUp(KeyKind.SHIFT)
                 shiftChanged()
             }
             TouchEffect.ShiftCanceled -> {
@@ -476,10 +489,14 @@ class KeyboardController(
             }
             is TouchEffect.PopupSelected -> popup = popup?.copy(selected = effect.cell)
             TouchEffect.PopupClosed -> popup = null
-            is TouchEffect.Repeat -> when {
-                effect.box.key.kind == KeyKind.EDIT -> edit(effect.box.key.text)
-                effect.word -> deleteWord()
-                else -> deleteCharacter()
+            is TouchEffect.Repeat -> {
+                // Each repeat sounds, as AOSP's keyboard does (review)
+                feedback.keyUp(effect.box.key.kind)
+                when {
+                    effect.box.key.kind == KeyKind.EDIT -> edit(effect.box.key.text)
+                    effect.word -> deleteWord()
+                    else -> deleteCharacter()
+                }
             }
             TouchEffect.TrackpadStarted -> {
                 trackpad = true

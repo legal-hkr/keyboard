@@ -43,10 +43,12 @@ import sh.hnet.keyboard.about.WhatsNew
 import sh.hnet.keyboard.setup.KeyboardSetup
 import sh.hnet.keyboard.ui.settings.AboutScreen
 import sh.hnet.keyboard.ui.settings.AppLicenseScreen
+import sh.hnet.keyboard.ui.settings.FeelScreen
 import sh.hnet.keyboard.ui.settings.LanguageScreen
 import sh.hnet.keyboard.ui.settings.LicensesScreen
 import sh.hnet.keyboard.ui.settings.ResetScreen
 import sh.hnet.keyboard.ui.settings.SettingsRootScreen
+import sh.hnet.keyboard.ui.settings.TypingScreen
 import sh.hnet.keyboard.ui.settings.WhatsNewScreen
 import sh.hnet.keyboard.ui.welcome.WizardScreen
 
@@ -116,6 +118,8 @@ fun KeyboardApp() {
             entryProvider = entryProvider {
                 entry<Screen.Settings> {
                     SettingsRootScreen(
+                        onOpenTyping = { stack.add(Screen.SettingsTyping) },
+                        onOpenFeel = { stack.add(Screen.SettingsFeel) },
                         onOpenLanguage = { stack.add(Screen.SettingsLanguage) },
                         onOpenReset = { stack.add(Screen.SettingsReset) },
                         onOpenAbout = { stack.add(Screen.SettingsAbout) },
@@ -130,6 +134,8 @@ fun KeyboardApp() {
                     )
                 }
                 entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
+                entry<Screen.SettingsTyping> { TypingScreen(onBack = back) }
+                entry<Screen.SettingsFeel> { FeelScreen(onBack = back) }
                 entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
                 entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
                 entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = back) }

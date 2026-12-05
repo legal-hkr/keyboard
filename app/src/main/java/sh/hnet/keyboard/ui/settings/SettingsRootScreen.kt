@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
@@ -34,7 +35,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import sh.hnet.keyboard.BuildConfig
+import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.setup.KeyboardSetup
 import sh.hnet.keyboard.setup.rememberSetupStatus
@@ -47,11 +52,14 @@ import sh.hnet.keyboard.ui.components.SettingsPage
  * The Settings root (SPEC §16.2), the app's home: a large flexible top bar, the problem card while the keyboard is turned off or not chosen (handoff review: the family's card in place of the wizard's pages alone, §16.1), then the family's groups – App (Language), Data (Reset), About on its own – and the Try field pinned at the bottom (§2.3). The keyboard's own groups join with their stages.
  */
 @Composable
-fun SettingsRootScreen(onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onOpenTyping: () -> Unit, onOpenFeel: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val status by rememberSetupStatus()
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
     val language = appLanguages.firstOrNull { it.tag == currentLanguageTag(context) } ?: appLanguages.first()
+    val preferences = remember { Preferences(context) }
+    val first = remember { runBlocking { preferences.settings.first() } }
+    val settings by preferences.settings.collectAsStateWithLifecycle(first)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             SettingsPage(title = stringResource(R.string.app_name), onBack = null) {
@@ -61,6 +69,17 @@ fun SettingsRootScreen(onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOp
                     }
                     !status.chosen -> ProblemCard(R.drawable.ic_keyboard, stringResource(R.string.title_choose), stringResource(R.string.msg_choose), action = stringResource(R.string.button_choose)) {
                         KeyboardSetup.showPicker(context)
+                    }
+                }
+                // The keyboard's own groups first (SPEC §16.2); the others join them in their stages
+                SettingsGroup(stringResource(R.string.title_settings_group_typing)) {
+                    row { shapes ->
+                        SettingsNavigationRow(shapes, R.drawable.ic_keyboard, stringResource(R.string.title_settings_typing), onClick = onOpenTyping)
+                    }
+                }
+                SettingsGroup(stringResource(R.string.title_settings_group_keyboard)) {
+                    row { shapes ->
+                        SettingsNavigationRow(shapes, R.drawable.ic_vibration, stringResource(R.string.title_settings_feel), feelSummary(settings), onClick = onOpenFeel)
                     }
                 }
                 SettingsGroup(stringResource(R.string.title_settings_group_app)) {

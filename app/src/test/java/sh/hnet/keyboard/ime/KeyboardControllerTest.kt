@@ -92,6 +92,7 @@ class KeyboardControllerTest {
     private val field = FakeField()
     private var now = 0L
     private var ticks = 0
+    private val sounds = mutableListOf<KeyKind>()
     private val feedback = object : Feedback {
         override fun keyDown() = Unit
 
@@ -99,6 +100,10 @@ class KeyboardControllerTest {
 
         override fun tick() {
             ticks++
+        }
+
+        override fun keyUp(kind: KeyKind) {
+            sounds += kind
         }
     }
     private val controller = KeyboardController(field, feedback, Fixtures.store, Fixtures.store.keyboardFor("pl"), { now })
@@ -704,6 +709,52 @@ class KeyboardControllerTest {
         controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl")), phone = "pl"))
         assertEquals("pl", controller.keyboard.tag)
         assertEquals(listOf("pl"), switched)
+    }
+
+    @Test
+    fun `the keys follow the settings at once`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        assertEquals(4, controller.rows.size)
+        controller.update(controller.settings.copy(numberRow = true, keyPreview = false, longPressMs = 500))
+        assertEquals(5, controller.rows.size)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), controller.rows[0].keys.map { it.text })
+        val e = box("e")
+        controller.down(100, e.touch.centerX, e.touch.centerY, 0)
+        assertNull(controller.preview)
+        controller.tick(300)
+        assertNull(controller.popup)
+        controller.tick(500)
+        assertNotNull(controller.popup)
+        controller.up(100, 600)
+    }
+
+    @Test
+    fun `keys sound on up, Shift's tap and each repeat too, a disabled Copy not`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box("a"))
+        tap(box(KeyKind.SHIFT))
+        assertEquals(listOf(KeyKind.CHAR, KeyKind.SHIFT), sounds)
+        sounds.clear()
+        val delete = box(KeyKind.DELETE)
+        controller.down(100, delete.touch.centerX, delete.touch.centerY, 0)
+        controller.tick(400)
+        controller.tick(450)
+        controller.up(100, 460)
+        assertEquals(listOf(KeyKind.DELETE, KeyKind.DELETE), sounds)
+        sounds.clear()
+        controller.toggleEditing()
+        tap(edit("copy"))
+        assertTrue(sounds.isEmpty())
+    }
+
+    @Test
+    fun `a settings change drops the gesture in progress`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        val a = box("a")
+        controller.down(100, a.touch.centerX, a.touch.centerY, 0)
+        controller.update(controller.settings.copy(numberRow = true))
+        controller.up(100, 50)
+        assertEquals("", field.text.toString())
     }
 
     private companion object {

@@ -43,6 +43,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
@@ -52,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -194,6 +198,21 @@ fun TooltipFilledTonalIconButton(@DrawableRes icon: Int, label: String, onClick:
     ) {
         FilledTonalIconButton(onClick = onClick) {
             Icon(painterResource(icon), contentDescription = label)
+        }
+    }
+}
+
+/** A slider in a group's row (as Music's pre-amp): the title, the value on the right, the slider below; [onChange] when the finger lets go, the value snapping to the steps. */
+@Composable
+fun SettingsSliderRow(shapes: ListItemShapes, title: String, saved: Float, range: ClosedFloatingPointRange<Float>, steps: Int, valueText: (Float) -> String, onChange: (Float) -> Unit) {
+    val slider = remember(saved) { SliderState(value = saved, steps = steps, trackRange = range) }
+    Surface(shape = shapes.shape, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row {
+                Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text(valueText(slider.value), style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"))
+            }
+            Slider(state = slider, onValueChange = { slider.value = it }, onValueChangeFinished = { onChange(slider.value) })
         }
     }
 }

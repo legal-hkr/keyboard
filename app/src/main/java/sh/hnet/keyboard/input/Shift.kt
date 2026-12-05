@@ -26,16 +26,17 @@ class Shift {
         modeAtDown = mode
     }
 
-    /** Shift's release at [time]: a tap unless letters were typed while it was held. */
-    fun up(time: Long) {
-        if (!held) return
+    /** Shift's release at [time]: a tap unless letters were typed while it was held; true for a tap. */
+    fun up(time: Long): Boolean {
+        if (!held) return false
         held = false
         if (typedWhileHeld) {
             if (mode != ShiftMode.LOCKED) mode = ShiftMode.OFF
             automatic = false
-            return
+            return false
         }
         tap(time, modeAtDown)
+        return true
     }
 
     private fun tap(time: Long, from: ShiftMode) {

@@ -1,5 +1,7 @@
 package sh.hnet.keyboard.ime
 
+import sh.hnet.keyboard.layout.KeyKind
+
 /** The text around the selection as the app reports it: [offset] is where [text] starts in the field. */
 data class Around(val text: CharSequence, val offset: Int)
 
@@ -54,4 +56,7 @@ interface Feedback {
 
     /** The trackpad moved the cursor. */
     fun tick()
+
+    /** A key of [kind] typed or acted: its sound, if on (SPEC §9.1: sound on up). */
+    fun keyUp(kind: KeyKind)
 }

@@ -101,4 +101,33 @@
     <string name="label_space_pair">%1$s + %2$s</string>
     <string name="content_description_key_language">Next language</string>
     <string name="label_subtype" translatable="false">%s</string>
+
+    <!-- Stage 1g: the Typing page and Vibration and sound -->
+    <string name="title_settings_group_typing">Typing</string>
+    <string name="title_settings_group_keyboard">Keyboard</string>
+    <string name="title_settings_typing">Typing</string>
+    <string name="title_settings_group_corrections">Corrections</string>
+    <string name="title_settings_group_keys">Keys</string>
+    <string name="title_auto_capitals">Automatic capitals</string>
+    <string name="title_double_space_period">Double space inserts a period</string>
+    <string name="title_number_row">Number row</string>
+    <string name="title_long_press_hints">Show long-press characters on keys</string>
+    <string name="title_key_preview">Key preview</string>
+    <string name="title_long_press_delay">Long-press delay</string>
+    <string name="label_ms">%d ms</string>
+    <string name="title_settings_feel">Vibration and sound</string>
+    <string name="desc_settings_feel">Vibration: %1$s, sound: %2$s</string>
+    <string name="title_vibration">Vibration on key press</string>
+    <string name="label_vibration_off">Off</string>
+    <string name="label_vibration_system">System</string>
+    <string name="label_vibration_light">Light</string>
+    <string name="label_vibration_strong">Strong</string>
+    <string name="label_vibration_off_value">off</string>
+    <string name="label_vibration_system_value">system</string>
+    <string name="label_vibration_light_value">light</string>
+    <string name="label_vibration_strong_value">strong</string>
+    <string name="desc_vibration_system">Follows Android’s keyboard vibration</string>
+    <string name="title_sound">Sound on key press</string>
+    <string name="label_value_on">on</string>
+    <string name="label_value_off">off</string>
 </resources>

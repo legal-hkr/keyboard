@@ -2,8 +2,11 @@ package sh.hnet.keyboard.input
 
 import sh.hnet.keyboard.layout.LanguageChoice
 
+/** Vibration on key press (SPEC §16.2): none, Android's keyboard vibration, or the keyboard's own light or strong click. */
+enum class Vibration { OFF, SYSTEM, LIGHT, STRONG }
+
 /**
- * The settings that change how the keys behave (SPEC §16.2's Typing and Keys parts), with their defaults; the app's Settings pages store them in a later stage, until then the keyboard runs on these.
+ * The settings that change how the keys behave (SPEC §16.2), with their defaults; stored by [sh.hnet.keyboard.Preferences].
  */
 data class KeyboardSettings(
     val autoCapitals: Boolean = true,
@@ -13,7 +16,16 @@ data class KeyboardSettings(
     val keyPreview: Boolean = true,
     val numberRow: Boolean = false,
     /** SPEC §3.4: 300 ms, 200 to 600 in steps of 100. */
-    val longPressMs: Long = 300,
+    val longPressMs: Long = LONG_PRESS_DEFAULT,
+    val vibration: Vibration = Vibration.SYSTEM,
+    /** A click on key press, at the system's volume (SPEC §16.2). */
+    val sound: Boolean = false,
     /** The user's languages in the language key's order (SPEC §3.11): Polski and English by default. */
     val languages: List<LanguageChoice> = listOf(LanguageChoice("pl"), LanguageChoice("en")),
 )
+
+/** The long-press delay's range and step (SPEC §3.4). */
+const val LONG_PRESS_DEFAULT = 300L
+const val LONG_PRESS_MIN = 200L
+const val LONG_PRESS_MAX = 600L
+const val LONG_PRESS_STEP = 100L

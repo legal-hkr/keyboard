@@ -99,4 +99,33 @@
     <!-- Stage 1f: languages -->
     <string name="label_space_pair">%1$s + %2$s</string>
     <string name="content_description_key_language">Następny język</string>
+
+    <!-- Stage 1g: the Typing page and Vibration and sound -->
+    <string name="title_settings_group_typing">Pisanie</string>
+    <string name="title_settings_group_keyboard">Klawiatura</string>
+    <string name="title_settings_typing">Pisanie</string>
+    <string name="title_settings_group_corrections">Poprawki</string>
+    <string name="title_settings_group_keys">Klawisze</string>
+    <string name="title_auto_capitals">Wielkie litery na początku zdań</string>
+    <string name="title_double_space_period">Podwójna spacja wstawia kropkę</string>
+    <string name="title_number_row">Rząd cyfr</string>
+    <string name="title_long_press_hints">Pokazuj znaki dostępne po przytrzymaniu</string>
+    <string name="title_key_preview">Podgląd klawisza</string>
+    <string name="title_long_press_delay">Czas przytrzymania</string>
+    <string name="label_ms">%d ms</string>
+    <string name="title_settings_feel">Wibracje i dźwięk</string>
+    <string name="desc_settings_feel">Wibracje: %1$s, dźwięk: %2$s</string>
+    <string name="title_vibration">Wibracje przy naciśnięciu klawisza</string>
+    <string name="label_vibration_off">Wyłączona</string>
+    <string name="label_vibration_system">Systemowa</string>
+    <string name="label_vibration_light">Lekka</string>
+    <string name="label_vibration_strong">Mocna</string>
+    <string name="label_vibration_off_value">wył.</string>
+    <string name="label_vibration_system_value">systemowe</string>
+    <string name="label_vibration_light_value">lekkie</string>
+    <string name="label_vibration_strong_value">mocne</string>
+    <string name="desc_vibration_system">Jak w ustawieniach Androida</string>
+    <string name="title_sound">Dźwięk przy naciśnięciu klawisza</string>
+    <string name="label_value_on">wł.</string>
+    <string name="label_value_off">wył.</string>
 </resources>

@@ -7,8 +7,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Resources
 import android.inputmethodservice.InputMethodService
+import android.media.AudioManager
 import android.os.SystemClock
 import android.os.UserManager
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -35,6 +39,8 @@ import kotlinx.coroutines.runBlocking
 import sh.hnet.keyboard.MainActivity
 import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.input.Field
+import sh.hnet.keyboard.input.Vibration
+import sh.hnet.keyboard.layout.KeyKind
 import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.ui.ime.KeyboardWindow
 import sh.hnet.keyboard.ui.ime.PREVIEW_ZONE
@@ -52,11 +58,45 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private var inputView: View? = null
 
     private val feedback = object : Feedback {
-        override fun keyDown() = haptic(HapticFeedbackConstants.KEYBOARD_TAP)
+        override fun keyDown() = vibrate(HapticFeedbackConstants.KEYBOARD_TAP, light = keyLight, strong = keyStrong)
 
-        override fun longPress() = haptic(HapticFeedbackConstants.LONG_PRESS)
+        override fun longPress() = vibrate(HapticFeedbackConstants.LONG_PRESS, light = tick, strong = tick)
 
-        override fun tick() = haptic(HapticFeedbackConstants.CLOCK_TICK)
+        override fun tick() = vibrate(HapticFeedbackConstants.CLOCK_TICK, light = lowTick, strong = lowTick)
+
+        override fun keyUp(kind: KeyKind) {
+            if (!controller.settings.sound) return
+            val effect = when (kind) {
+                KeyKind.SPACE -> AudioManager.FX_KEYPRESS_SPACEBAR
+                KeyKind.DELETE -> AudioManager.FX_KEYPRESS_DELETE
+                KeyKind.ACTION -> AudioManager.FX_KEYPRESS_RETURN
+                else -> AudioManager.FX_KEYPRESS_STANDARD
+            }
+            // At the system's volume for sound effects; the user turned the keyboard's sound on, whatever Android's touch sounds say
+            getSystemService(AudioManager::class.java).playSoundEffect(effect, -1f)
+        }
+    }
+
+    private val vibrator by lazy { getSystemService(VibratorManager::class.java).defaultVibrator }
+    private val touch by lazy { VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH) }
+
+    // The keyboard's own clicks (SPEC §16.2): Light a low tick, Strong a click; a long press and the trackpad tick under both. Predefined effects where the vibrator has no primitives.
+    private val keyLight by lazy { click(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, VibrationEffect.EFFECT_TICK) }
+    private val keyStrong by lazy { click(VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.EFFECT_CLICK) }
+    private val tick by lazy { click(VibrationEffect.Composition.PRIMITIVE_TICK, VibrationEffect.EFFECT_TICK) }
+    private val lowTick by lazy { click(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, VibrationEffect.EFFECT_TICK) }
+
+    private fun click(primitive: Int, fallback: Int): VibrationEffect =
+        if (vibrator.areAllPrimitivesSupported(primitive)) VibrationEffect.startComposition().addPrimitive(primitive).compose() else VibrationEffect.createPredefined(fallback)
+
+    /** Vibration on key press as set (SPEC §16.2): none, Android's own keyboard vibration (the view's haptics follow its setting), or the keyboard's light or strong click. */
+    private fun vibrate(system: Int, light: VibrationEffect, strong: VibrationEffect) {
+        when (controller.settings.vibration) {
+            Vibration.OFF -> Unit
+            Vibration.SYSTEM -> inputView?.performHapticFeedback(system)
+            Vibration.LIGHT -> vibrator.vibrate(light, touch)
+            Vibration.STRONG -> vibrator.vibrate(strong, touch)
+        }
     }
 
     private lateinit var controller: KeyboardController
@@ -99,6 +139,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // The first value before the first frame (a tiny file), so the keys don't jump from full width (review)
         controller.restore(runBlocking { preferences.oneHanded.first() })
         lifecycleScope.launch { preferences.oneHanded.collect(controller::restore) }
+        // The keys' settings the same way: the first before the first frame (the number row changes the height), then every change from the app's pages
+        controller.update(runBlocking { preferences.settings.first() })
+        lifecycleScope.launch { preferences.settings.collect(controller::update) }
         controller.onOneHanded = { value -> lifecycleScope.launch { preferences.setOneHanded(value) } }
         if (!unlocked.value) {
             ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -184,10 +227,6 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     override fun onEvaluateInputViewShown(): Boolean {
         keysShown.value = super.onEvaluateInputViewShown()
         return true
-    }
-
-    private fun haptic(constant: Int) {
-        inputView?.performHapticFeedback(constant)
     }
 
     /** Never the old full-screen editing mode in landscape: the keyboard sits under the app as in portrait (SPEC §10.1). */
