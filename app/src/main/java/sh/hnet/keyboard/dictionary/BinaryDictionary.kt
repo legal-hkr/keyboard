@@ -379,6 +379,13 @@ class BinaryDictionary private constructor(private val buffer: ByteBuffer, val a
         const val MAX_WORD_LENGTH = 48
         private const val MAX_PAIRS = 10_000
 
+        /** A dictionary without words or attributes: a language without a dictionary searches its learned words alone through it (SPEC §3.12). */
+        val EMPTY: BinaryDictionary by lazy {
+            val bytes = ByteBuffer.allocate(13)
+            bytes.putInt(0, MAGIC).putShort(4, VERSION.toShort()).putShort(6, 0).putInt(8, 12).put(12, 0)
+            read(bytes)
+        }
+
         /** Reads the header of the dictionary in [buffer]; the words are read when asked for. */
         fun read(buffer: ByteBuffer): BinaryDictionary {
             if (buffer.limit() < 12 || buffer.getInt(0) != MAGIC) throw DictionaryFormatException("Not a dictionary")

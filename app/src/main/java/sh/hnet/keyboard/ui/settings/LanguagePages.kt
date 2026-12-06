@@ -286,6 +286,7 @@ fun KeyboardLanguageScreen(tag: String, onBack: () -> Unit) {
                 }
             }
         }
+        DictionaryGroup(tag, bundled = store.index.languages.firstOrNull { it.tag == tag }?.dictionary != null, languageName = name)
         if (tag != phone && settings.languages.any { it.tag == phone }) {
             SettingsGroup {
                 row { shapes ->

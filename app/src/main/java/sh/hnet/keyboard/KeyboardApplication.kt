@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import sh.hnet.keyboard.backup.BackupManager
+import sh.hnet.keyboard.dictionary.AddedDictionaries
 import sh.hnet.keyboard.dictionary.BundledDictionaries
 import sh.hnet.keyboard.learn.LearnedStore
 import sh.hnet.keyboard.learn.UserPair
@@ -34,6 +35,9 @@ class KeyboardApplication : Application() {
 
     /** The bundled dictionaries, mapped once for the process (the keyboard's suggestions, Stage 2). */
     val dictionaries: BundledDictionaries by lazy { BundledDictionaries(assets) }
+
+    /** The dictionaries added from files (SPEC §3.12), for the languages without a bundled one. */
+    val addedDictionaries: AddedDictionaries by lazy { AddedDictionaries(this) }
 
     /** The user's words, one set for the keyboard and the app's pages; empty until read after the first unlock (the keyboard service reads them). */
     val userWords = UserWords().also { words -> words.onChange = { learnedChanges.value = words.changes } }

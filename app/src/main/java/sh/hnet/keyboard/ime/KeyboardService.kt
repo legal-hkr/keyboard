@@ -69,6 +69,7 @@ import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.MainActivity
 import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.R
+import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.input.Field
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.KeyKind
@@ -430,16 +431,32 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private val suggesters = HashMap<List<String?>, Suggester?>()
 
     // By its layout too: its keys' neighbors are the suggester's (review: a layout changed on the Languages page kept the old one's)
-    private fun suggesterFor(keyboard: Keyboard): Suggester? = suggesters.getOrPut(listOf(keyboard.tag, keyboard.layout.id, keyboard.partner?.tag)) {
+    private fun suggesterFor(keyboard: Keyboard): Suggester? {
+        // An added dictionary came or went, or the phone was unlocked: built again, and the old ones let go (review: they kept a removed file mapped)
+        val state = app.addedDictionaries.changes.value to unlocked.value
+        if (state != suggestersState) {
+            suggesters.clear()
+            suggestersState = state
+        }
+        return suggesterOf(keyboard)
+    }
+
+    private var suggestersState: Pair<Int, Boolean>? = null
+
+    private fun suggesterOf(keyboard: Keyboard): Suggester? = suggesters.getOrPut(listOf(keyboard.tag, keyboard.layout.id, keyboard.partner?.tag)) {
         // The keys typed are this keyboard's, also for the partner's words
         val proximity = Proximity.of(keyboard.layout)
-        // Only where the keyboard's own language has a dictionary: the partner's alone would correct its words into the partner's (review: German into Polish)
-        if (store.index.languages.firstOrNull { it.tag == keyboard.tag }?.dictionary == null) return@getOrPut null
-        val sources = listOfNotNull(keyboard, keyboard.partner).mapNotNull { typed ->
-            val file = store.index.languages.firstOrNull { it.tag == typed.tag }?.dictionary ?: return@mapNotNull null
-            (application as KeyboardApplication).dictionaries.open(file)?.let { Source(typed.tag, it, proximity) }
-        }
-        if (sources.isEmpty()) null else Suggester(sources, keyboard.locale, app.userWords)
+        val own = dictionaryOf(keyboard.tag)
+        // A language without a dictionary: its learned words alone, nothing corrected, no partner (SPEC §3.12; review: the partner's alone corrected German into Polish)
+        val sources = if (own == null) listOf(Source(keyboard.tag, BinaryDictionary.EMPTY, proximity))
+        else listOf(Source(keyboard.tag, own, proximity)) + listOfNotNull(keyboard.partner?.let { partner -> dictionaryOf(partner.tag)?.let { Source(partner.tag, it, proximity) } })
+        Suggester(sources, keyboard.locale, app.userWords)
+    }
+
+    /** A language's dictionary: the bundled one, else one added from a file (after the first unlock); null where there's none. */
+    private fun dictionaryOf(tag: String): BinaryDictionary? {
+        val file = store.index.languages.firstOrNull { it.tag == tag }?.dictionary
+        return if (file != null) app.dictionaries.open(file) else app.addedDictionaries.open(tag)
     }
 
     /** This input method's id as Android knows it. */

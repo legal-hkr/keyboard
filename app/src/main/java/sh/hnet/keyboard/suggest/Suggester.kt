@@ -60,9 +60,13 @@ data class SuggestOptions(
  * - Capitals as typed carry over: a first capital, or all of them; a dictionary word's own capitals stay ("Warszawa").
  */
 class Suggester(private val sources: List<Source>, private val locale: Locale, private val userWords: UserWords? = null) {
+    /** The keyboard's own language has a dictionary: without one (learned words alone, SPEC §3.12) nothing is corrected. */
+    val corrects: Boolean = sources.firstOrNull()?.dictionary !== BinaryDictionary.EMPTY
+
     /** The suggestions for [typed] after [previous] (the sentence's completed words, the last one last), with [options]. */
     fun suggest(typed: String, previous: List<String> = emptyList(), options: SuggestOptions = SuggestOptions()): Suggestions {
         if (typed.isEmpty() || sources.isEmpty()) return Suggestions.NONE
+        if (!corrects && options.autocorrect) return suggest(typed, previous, options.copy(autocorrect = false))
         return try {
             suggestIn(typed, previous, options)
         } catch (_: DictionaryFormatException) {
@@ -178,9 +182,12 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     }
 
     /** This dictionary has [text] as a word (not one of AOSP's "not a word" entries): as typed, in lower case ([lower]), or in capitals as a capitalized word. */
-    private fun Source.knows(text: String, lower: String): Boolean {
+    private fun Source.knows(text: String, lower: String): Boolean = try {
         fun word(spelled: String) = dictionary.word(spelled)?.takeIf { !it.notAWord } != null
-        return word(text) || word(lower) || (text == text.uppercase(locale) && word(lower.replaceFirstChar { it.titlecase(locale) }))
+        word(text) || word(lower) || (text == text.uppercase(locale) && word(lower.replaceFirstChar { it.titlecase(locale) }))
+    } catch (_: DictionaryFormatException) {
+        // A file added by the user, damaged past what was checked when it was added: not a word there, no crash at the word's end (review)
+        false
     }
 
     /**

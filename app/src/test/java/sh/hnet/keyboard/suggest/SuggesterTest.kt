@@ -16,6 +16,19 @@ class SuggesterTest {
     private fun Suggestions.words() = listOfNotNull(left?.word, middle?.word, right?.word)
 
     @Test
+    fun `a language without a dictionary offers its learned words and corrects nothing (SPEC 3-12)`() {
+        val words = sh.hnet.keyboard.learn.UserWords()
+        words.learn("nicht", "de", 1)
+        words.learn("nichts", "de", 2)
+        val german = Suggester(listOf(Source("de", sh.hnet.keyboard.dictionary.BinaryDictionary.EMPTY, Proximity.of(sh.hnet.keyboard.layout.Fixtures.layout("qwertz_de")))), java.util.Locale.GERMAN, words)
+        assertFalse(german.corrects)
+        val typed = german.suggest("nichz")
+        assertNull(typed.correction)
+        assertTrue(listOfNotNull(typed.left, typed.middle, typed.right).any { it.word == "nicht" })
+        assertNull(german.suggest("nicht").correction)
+    }
+
+    @Test
     fun `German's umlaut keys aren't where their bare letters are (review)`() {
         val german = Proximity.of(sh.hnet.keyboard.layout.Fixtures.layout("qwertz_de"))
         assertTrue(german.adjacent('u'.code, 'z'.code))

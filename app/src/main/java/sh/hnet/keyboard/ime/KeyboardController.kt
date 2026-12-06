@@ -298,13 +298,13 @@ class KeyboardController(
         fieldEmpty = before.isEmpty() && after.isEmpty()
     }
 
-    /** The field takes suggestions and the keyboard has a dictionary: the strip is the suggestions' (its tools behind the tools button, even with nothing to suggest: no switching after every word; owner, 6 Dec 2026), else the tools row. */
+    /** The field takes suggestions: the strip is the suggestions' (its tools behind the tools button, even with nothing to suggest: no switching after every word; owner, 6 Dec 2026), a language without a dictionary too (its learned words; owner, 6 Dec 2026, SPEC §3.12's tools row not used), else the tools row. */
     val offersSuggestions: Boolean get() = composesWords && settings.suggestions
 
-    /** The word being typed is composed (underlined) and ended with its correction and learning where they're on: the field takes suggestions and a dictionary ships, whether or not the strip shows them (Show suggestions off keeps autocorrect; SPEC §16.2). */
+    /** The word being typed is composed (underlined) and ended with its correction and learning where they're on: the field takes suggestions and the keyboard has a suggester (every language: one without a dictionary has its learned words), whether or not the strip shows them (Show suggestions off keeps autocorrect; SPEC §16.2). */
     private val composesWords: Boolean get() = this.field.composes && suggesterFor(keyboard) != null
 
-    /** The suggester of a keyboard (its dictionaries, the partner's too); null where none ships. Set by the keyboard service. */
+    /** The suggester of a keyboard (its dictionary and the partner's, or its learned words alone); null where there's none (tests). Set by the keyboard service. */
     var suggesterFor: (Keyboard) -> Suggester? = { null }
 
     /** Runs a suggestion request and hands its result back on this controller's thread: the keyboard computes off the main thread, the tests at once. */

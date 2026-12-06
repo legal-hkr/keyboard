@@ -176,6 +176,23 @@
     <string name="msg_language_removed"><![CDATA[<b>%s</b> removed]]></string>
     <string name="desc_layout_polish_programmers">QWERTY, Polish programmer’s</string>
     <string name="button_undo">Undo</string>
+    <!-- Stage 2g-2: dictionaries from files -->
+    <string name="title_dictionary">Dictionary</string>
+    <string name="label_dictionary_bundled">Bundled</string>
+    <string name="desc_dictionary_bundled">AOSP LatinIME word list, Apache License 2.0</string>
+    <string name="label_dictionary_none">No dictionary</string>
+    <string name="desc_dictionary_none">Typing works. Suggestions come only from words you type in this language.</string>
+    <string name="button_add_dictionary">Add dictionary file</string>
+    <string name="menu_remove_dictionary">Remove dictionary</string>
+    <string name="label_dictionary_from_file">Added from a file</string>
+    <string name="label_dictionary_license">License: %s</string>
+    <string name="error_not_dictionary">This isn’t a dictionary file. Pick a .dict file or a word list.</string>
+    <string name="error_dictionary_language"><![CDATA[This dictionary is for <b>%1$s</b>, not <b>%2$s</b>.]]></string>
+    <string name="error_dictionary_add">Couldn’t add the dictionary.</string>
+    <string name="error_dictionary_remove">Couldn’t remove the dictionary.</string>
+    <string name="msg_dictionary_added">Dictionary added</string>
+    <string name="msg_dictionary_removed">Dictionary removed</string>
+    <string name="content_description_more">More options</string>
     <!-- Stage 2e-3: backup of the data, the language per app -->
     <string name="title_remember_per_app">Remember language for each app</string>
     <string name="desc_remember_per_app">The keyboard opens in the language last used in each app</string>

@@ -16,13 +16,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.ui.components.DialogConfirmButton
 import sh.hnet.keyboard.ui.components.SettingsGroup
@@ -64,9 +69,15 @@ private val DICTIONARIES = listOf(
 fun LicensesScreen(onBack: () -> Unit) {
     val resources = LocalResources.current
     var showing by rememberSaveable { mutableStateOf<License?>(null) }
+    val app = LocalContext.current.applicationContext as KeyboardApplication
+    val store = layoutStore()
+    // The dictionaries added from files (SPEC §3.12): the language and the file, "Added from a file" and the license its header names; nothing to open (the file's text is the user's)
+    val added by produceState(emptyList<Pair<String, String?>>(), app) {
+        value = withContext(Dispatchers.IO) { app.addedDictionaries.languages().mapNotNull { tag -> app.addedDictionaries.info(tag)?.let { "${store.name(tag)} (${it.fileName})" to it.license } } }
+    }
     SettingsPage(title = stringResource(R.string.label_licenses), onBack = onBack) {
         LicenseGroup(stringResource(R.string.title_licenses_components), COMPONENTS) { showing = it }
-        LicenseGroup(stringResource(R.string.title_licenses_dictionaries), DICTIONARIES) { showing = it }
+        LicenseGroup(stringResource(R.string.title_licenses_dictionaries), DICTIONARIES, added) { showing = it }
     }
     showing?.let { license ->
         val text = remember(resources, license) { resources.openRawResource(license.text).bufferedReader().use { it.readText() } }
@@ -85,8 +96,21 @@ fun LicensesScreen(onBack: () -> Unit) {
 
 /** Components and their licenses under [title], a row each; a tap shows the license's text. */
 @Composable
-private fun LicenseGroup(title: String, components: List<Pair<String, License>>, onShow: (License) -> Unit) {
+private fun LicenseGroup(title: String, components: List<Pair<String, License>>, added: List<Pair<String, String?>> = emptyList(), onShow: (License) -> Unit) {
+    val fromFile = stringResource(R.string.label_dictionary_from_file)
     SettingsGroup(title) {
+        added.forEach { (name, license) ->
+            row { shapes ->
+                SegmentedListItem(
+                    onClick = {},
+                    shapes = shapes,
+                    colors = settingsRowColors(),
+                    supportingContent = { Text(listOfNotNull(fromFile, license).joinToString(" – ")) },
+                ) {
+                    Text(name)
+                }
+            }
+        }
         components.forEach { (name, license) ->
             row { shapes ->
                 SegmentedListItem(

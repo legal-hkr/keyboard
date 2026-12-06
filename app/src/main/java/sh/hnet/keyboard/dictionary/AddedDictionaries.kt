@@ -1,0 +1,209 @@
+package sh.hnet.keyboard.dictionary
+
+import android.content.Context
+import android.net.Uri
+import android.os.UserManager
+import android.provider.OpenableColumns
+import android.util.Log
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
+import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** A dictionary added from a file: the file's name as picked, when it was added (epoch milliseconds), and what its header says. */
+data class AddedDictionary(val fileName: String, val added: Long, val description: String?, val date: Long?, val version: String?, val license: String?)
+
+/**
+ * The dictionaries added from files (SPEC §3.12; owner, 6 Dec 2026: only for a language without a bundled one, one per language, removed before another is added): a `.dict` file in AOSP's format version 202, copied into the keyboard's credential-encrypted storage (`files/dictionaries/<language>.dict`, with what's known of it beside it), so it's there only once the phone was unlocked. Not in a backup (the user has the file). [changes] moves at every addition and removal, for the keyboard to build its suggestions again.
+ */
+class AddedDictionaries(context: Context) {
+    private val app = context.applicationContext
+    private val folder = File(app.filesDir, FOLDER)
+    private val opened = HashMap<String, BinaryDictionary?>()
+    private val _changes = MutableStateFlow(0)
+
+    val changes: StateFlow<Int> = _changes.asStateFlow()
+
+    /** What can go wrong with a picked file, or that it went right. */
+    sealed interface Added {
+        data object Done : Added
+
+        /** Not a dictionary this keyboard reads (another format or version, damaged, too large). */
+        data class NotDictionary(val details: String) : Added
+
+        /** A dictionary of another language (its header's `locale`): refused (owner, 6 Dec 2026). */
+        data class OtherLanguage(val language: String) : Added
+
+        /** Couldn't be read or copied (the provider, a full disk). */
+        data class Failed(val details: String) : Added
+    }
+
+    /** Credential-encrypted storage is readable: the phone was unlocked since it started. */
+    private val unlocked: Boolean get() = app.getSystemService(UserManager::class.java).isUserUnlocked
+
+    /** The dictionary added for [language], mapped from its file and kept until it changes; null where none was added or before the first unlock. */
+    @Synchronized
+    fun open(language: String): BinaryDictionary? {
+        if (!unlocked) return null
+        if (language in opened) return opened[language]
+        val file = dictionaryFile(language)
+        val dictionary = if (!file.exists()) null else try {
+            map(file)
+        } catch (e: IOException) {
+            Log.e(TAG, "Added dictionary can't be opened: ${e.javaClass.simpleName}")
+            null
+        } catch (e: DictionaryFormatException) {
+            Log.e(TAG, "Added dictionary can't be read: ${e.message}")
+            null
+        }
+        opened[language] = dictionary
+        return dictionary
+    }
+
+    /** What's known of [language]'s added dictionary; null where none was added (or before the first unlock). */
+    fun info(language: String): AddedDictionary? {
+        val dictionary = open(language) ?: return null
+        val stored = runCatching { json.decodeFromString(Stored.serializer(), infoFile(language).readText()) }.getOrNull()
+        val attributes = dictionary.attributes
+        return AddedDictionary(
+            fileName = stored?.fileName ?: "$language.dict",
+            added = stored?.added ?: dictionaryFile(language).lastModified(),
+            description = attributes[BinaryDictionary.DESCRIPTION]?.takeIf { it.isNotBlank() },
+            date = attributes["date"]?.toLongOrNull(),
+            version = attributes["version"]?.takeIf { it.isNotBlank() },
+            license = (attributes["license"] ?: attributes["License"])?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    /** The languages with an added dictionary. */
+    fun languages(): List<String> = if (!unlocked) emptyList() else folder.listFiles { file -> file.name.endsWith(".dict") }.orEmpty().map { it.name.removeSuffix(".dict") }.sorted()
+
+    /**
+     * Adds the dictionary in [uri] for [language]: copied first (at most [MAX_BYTES]), then checked where it lies – AOSP's format 202, its header's language [language], its words readable as far as a first walk goes – and only then put in place, so a refused file leaves nothing behind.
+     */
+    suspend fun add(language: String, uri: Uri): Added = withContext(Dispatchers.IO) {
+        if (!unlocked) return@withContext Added.Failed("Locked")
+        folder.mkdirs()
+        val temporary = File(folder, "$language.tmp")
+        try {
+            val copied = (app.contentResolver.openInputStream(uri) ?: throw IOException("No input")).use { input ->
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_BYTES) return@use false
+                        output.write(buffer, 0, read)
+                    }
+                    true
+                }
+            }
+            if (!copied) return@withContext Added.NotDictionary("Larger than ${MAX_BYTES / 1_048_576} MB")
+            val refused = try {
+                verify(map(temporary), language)
+            } catch (e: DictionaryFormatException) {
+                Added.NotDictionary(e.message ?: "Not a dictionary")
+            }
+            if (refused != null) return@withContext refused
+            val name = displayName(uri) ?: uri.lastPathSegment.orEmpty()
+            synchronized(this@AddedDictionaries) {
+                if (!temporary.renameTo(dictionaryFile(language))) throw IOException("Not moved")
+                opened.remove(language)
+                _changes.update { it + 1 }
+                // What's known of it beside it, as well as it goes: [info] makes do without (review: a failure here reported the dictionary, in place, as not added)
+                runCatching { infoFile(language).writeText(json.encodeToString(Stored.serializer(), Stored(name, System.currentTimeMillis()))) }
+            }
+            Added.Done
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            Added.Failed(e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
+        } catch (e: SecurityException) {
+            Added.Failed(e.javaClass.simpleName)
+        } catch (e: RuntimeException) {
+            // A provider's own refusal across Binder: reported, not a crash
+            Added.Failed(e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    /** Removes [language]'s added dictionary; the keyboard types without one again. A mapped copy stays valid for whoever still reads it. */
+    suspend fun remove(language: String): Boolean = withContext(Dispatchers.IO) {
+        val removed = synchronized(this@AddedDictionaries) {
+            opened.remove(language)
+            infoFile(language).delete()
+            (dictionaryFile(language).delete() || !dictionaryFile(language).exists()).also { _changes.update { it + 1 } }
+        }
+        removed
+    }
+
+    private fun dictionaryFile(language: String) = File(folder, "$language.dict")
+
+    private fun infoFile(language: String) = File(folder, "$language.json")
+
+    private fun map(file: File): BinaryDictionary = RandomAccessFile(file, "r").use { random ->
+        BinaryDictionary.read(random.channel.map(FileChannel.MapMode.READ_ONLY, 0, random.length()))
+    }
+
+
+    /** The name the picker shows for [uri]; null when its provider doesn't say. */
+    private fun displayName(uri: Uri): String? = try {
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    @Serializable
+    private data class Stored(val fileName: String, val added: Long)
+
+    companion object {
+        /**
+         * Why [dictionary] can't be [language]'s, or null when it can: its header's language another (one without a `locale` is taken), or its trie unreadable in its first levels (at most [WALK_NODES] nodes: a file that only looks like a dictionary fails here, not at the first letter typed). Pure.
+         */
+        fun verify(dictionary: BinaryDictionary, language: String): Added? {
+            val locale = dictionary.attributes[BinaryDictionary.LOCALE]?.let { Locale.forLanguageTag(it.replace('_', '-')).language }
+            return try {
+                var visited = 0
+                val arrays = ArrayDeque(listOf(dictionary.rootArray))
+                while (arrays.isNotEmpty() && visited < WALK_NODES) {
+                    for (node in dictionary.nodes(arrays.removeFirst())) {
+                        visited++
+                        if (node.children >= 0) arrays += node.children
+                    }
+                }
+                when {
+                    visited == 0 -> Added.NotDictionary("No words")
+                    !locale.isNullOrEmpty() && locale != language -> Added.OtherLanguage(locale)
+                    else -> null
+                }
+            } catch (e: DictionaryFormatException) {
+                Added.NotDictionary(e.message ?: "Not a dictionary")
+            }
+        }
+
+        private const val FOLDER = "dictionaries"
+        private const val TAG = "Keyboard"
+
+        /** Far above a language's dictionary (AOSP's are 1 to 5 MB). */
+        private const val MAX_BYTES = 64L * 1_048_576
+
+        private const val WALK_NODES = 20_000
+
+        private val json = Json { ignoreUnknownKeys = true }
+    }
+}
