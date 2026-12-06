@@ -43,6 +43,8 @@ android {
         generateLocaleConfig = true
         // Libraries' translations limited to the app's languages
         localeFilters += listOf("en", "pl")
+        // The dictionaries are mapped from the APK as they are, not unpacked (dictionary/BundledDictionaries)
+        noCompress += "dict"
     }
     // F-Droid: no dependency metadata blob in the APK
     dependenciesInfo {

@@ -51,6 +51,12 @@ private val COMPONENTS = listOf(
     "Material Symbols" to License.APACHE,
 )
 
+/** The bundled dictionaries (SPEC §16.3): their word lists' source and license (`dictionaries/README.md`). */
+private val DICTIONARIES = listOf(
+    "Polski (AOSP LatinIME)" to License.APACHE,
+    "English (US) (AOSP LatinIME)" to License.APACHE,
+)
+
 /**
  * Settings › About › Licenses: each component and its license, the text on tap.
  */
@@ -59,20 +65,8 @@ fun LicensesScreen(onBack: () -> Unit) {
     val resources = LocalResources.current
     var showing by rememberSaveable { mutableStateOf<License?>(null) }
     SettingsPage(title = stringResource(R.string.label_licenses), onBack = onBack) {
-        SettingsGroup {
-            COMPONENTS.forEach { (name, license) ->
-                row { shapes ->
-                    SegmentedListItem(
-                        onClick = { showing = license },
-                        shapes = shapes,
-                        colors = settingsRowColors(),
-                        supportingContent = { Text(stringResource(license.label)) },
-                    ) {
-                        Text(name)
-                    }
-                }
-            }
-        }
+        LicenseGroup(stringResource(R.string.title_licenses_components), COMPONENTS) { showing = it }
+        LicenseGroup(stringResource(R.string.title_licenses_dictionaries), DICTIONARIES) { showing = it }
     }
     showing?.let { license ->
         val text = remember(resources, license) { resources.openRawResource(license.text).bufferedReader().use { it.readText() } }
@@ -86,5 +80,24 @@ fun LicensesScreen(onBack: () -> Unit) {
             },
             confirmButton = { DialogConfirmButton(onClick = { showing = null }) { Text(stringResource(R.string.button_close)) } },
         )
+    }
+}
+
+/** Components and their licenses under [title], a row each; a tap shows the license's text. */
+@Composable
+private fun LicenseGroup(title: String, components: List<Pair<String, License>>, onShow: (License) -> Unit) {
+    SettingsGroup(title) {
+        components.forEach { (name, license) ->
+            row { shapes ->
+                SegmentedListItem(
+                    onClick = { onShow(license) },
+                    shapes = shapes,
+                    colors = settingsRowColors(),
+                    supportingContent = { Text(stringResource(license.label)) },
+                ) {
+                    Text(name)
+                }
+            }
+        }
     }
 }

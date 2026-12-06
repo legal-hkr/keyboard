@@ -10,6 +10,8 @@
     <string name="label_licenses">Licencje open source</string>
     <string name="desc_licenses">Składniki open source użyte w aplikacji</string>
     <string name="label_apache_license">Apache License 2.0</string>
+    <string name="title_licenses_components">Składniki</string>
+    <string name="title_licenses_dictionaries">Słowniki</string>
     <string name="label_bsd_license">Licencja BSD 3-Clause</string>
     <string name="button_close">Zamknij</string>
     <string name="title_settings_group_app">Aplikacja</string>

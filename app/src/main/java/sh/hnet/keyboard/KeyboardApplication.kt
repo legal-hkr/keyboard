@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import sh.hnet.keyboard.backup.BackupManager
+import sh.hnet.keyboard.dictionary.BundledDictionaries
 import sh.hnet.keyboard.layout.LayoutStore
 
 /**
@@ -20,4 +21,7 @@ class KeyboardApplication : Application() {
 
     /** The layout files, read once for the keyboard and the Settings pages alike. */
     val layouts: LayoutStore by lazy { LayoutStore { name -> assets.open("layouts/$name").bufferedReader().use { it.readText() } } }
+
+    /** The bundled dictionaries, mapped once for the process (the keyboard's suggestions, Stage 2). */
+    val dictionaries: BundledDictionaries by lazy { BundledDictionaries(assets) }
 }

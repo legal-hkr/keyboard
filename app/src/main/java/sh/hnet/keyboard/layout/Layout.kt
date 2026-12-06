@@ -86,8 +86,8 @@ data class LanguageLayouts(
     /** BCP 47 language ("pl"). */
     val tag: String,
     val layouts: List<String>,
-    /** Whether a dictionary ships for it (SPEC §16.3; Stage 2). */
-    val dictionary: Boolean = false,
+    /** The dictionary shipped for it, a file in `assets/dictionaries` (SPEC §16.3); null where none ships. */
+    val dictionary: String? = null,
     /** The Android subtype's id (method.xml), stable across versions: the system remembers enabled subtypes by it. */
     @SerialName("subtype") val subtypeId: Int,
 )

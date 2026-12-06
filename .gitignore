@@ -49,3 +49,4 @@ CLAUDE.md
 .vscode/
 # Local release tooling (signing), not published
 tools/
+__pycache__/

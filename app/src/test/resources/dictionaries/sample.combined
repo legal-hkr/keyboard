@@ -1,0 +1,14 @@
+dictionary=main:xx,locale=xx,description=Sample,date=1,version=1
+ word=the,f=222,flags=,originalFreq=222
+  bigram=cat,f=200
+  bigram=dog,f=180
+ word=cat,f=120,flags=,originalFreq=120
+  bigram=the,f=130
+ word=cats,f=100,flags=,originalFreq=100
+ word=dog,f=110,flags=,originalFreq=110,possibly_offensive=true
+ word=żółw,f=90,flags=,originalFreq=90
+ word=Warszawa,f=129,flags=,originalFreq=129
+ word=a,f=200,flags=,originalFreq=200
+ word=𝄞,f=10,flags=,originalFreq=10
+ word=ill,f=112,flags=,originalFreq=128
+  shortcut=I'll,f=whitelist
