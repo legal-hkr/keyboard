@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -176,7 +177,8 @@ private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit,
         contentAlignment = Alignment.Center,
     ) {
         if (slot.kind == Suggestion.Kind.CORRECTION) {
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceBright, modifier = Modifier.height(PILL_HEIGHT)) {
+            // The keys' color: white on the light ground, surfaceBright on the dark one (owner, 6 Dec 2026)
+            Surface(shape = CircleShape, color = if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surfaceContainerLowest, modifier = Modifier.height(PILL_HEIGHT)) {
                 Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                     Text(slot.word, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 }

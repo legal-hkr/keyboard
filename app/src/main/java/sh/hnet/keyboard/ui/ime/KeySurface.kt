@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
@@ -217,6 +219,8 @@ private data class Style(val container: Color, val pressedContainer: Color, val 
 private fun KeyView(box: KeyBox, pressed: Boolean, look: KeyLook) {
     val key = box.key
     val scheme = MaterialTheme.colorScheme
+    // The letters' keys on the lightest neutral surface of each theme (owner, 6 Dec 2026: on the light ground they hardly stood out): surfaceBright on the dark one, surfaceContainerLowest (white) on the light one, where surfaceBright is no lighter than surface
+    val keyColor = if (isSystemInDarkTheme()) scheme.surfaceBright else scheme.surfaceContainerLowest
     val style = when {
         key.kind == KeyKind.SHIFT -> when (look.shift) {
             ShiftMode.OFF -> Style(scheme.secondaryContainer, scheme.secondaryContainer, scheme.onSecondaryContainer, 16.dp, null)
@@ -230,9 +234,9 @@ private fun KeyView(box: KeyBox, pressed: Boolean, look: KeyLook) {
             Style(disabled.disabledContainerColor, disabled.disabledContainerColor, disabled.disabledContentColor, 16.dp, 16.dp)
         }
         key.style == KeyStyle.FUNCTION -> Style(scheme.secondaryContainer, scheme.secondaryContainer, scheme.onSecondaryContainer, 16.dp, null)
-        key.style == KeyStyle.SPACE -> Style(scheme.surfaceBright, scheme.secondaryContainer, scheme.onSurfaceVariant, null, 16.dp)
+        key.style == KeyStyle.SPACE -> Style(keyColor, scheme.secondaryContainer, scheme.onSurfaceVariant, null, 16.dp)
         key.style == KeyStyle.ACTION -> Style(scheme.primary, scheme.primary, scheme.onPrimary, 16.dp, null)
-        else -> Style(scheme.surfaceBright, scheme.secondaryContainer, scheme.onSurface, 8.dp, null)
+        else -> Style(keyColor, scheme.secondaryContainer, scheme.onSurface, 8.dp, null)
     }
     val half = with(LocalDensity.current) { (box.visual.height / 2).toDp() }
     // The trackpad keeps the keys' shapes at rest and the space bar pressed under the finger (SPEC §9.2)
@@ -274,11 +278,12 @@ private fun KeyContent(key: Key, look: KeyLook, color: Color) {
         KeyKind.EDIT -> EditContent(key.text, color)
         else -> Box(Modifier.fillMaxSize()) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                KeyText(label(key.label), labelSize(key.labelSize), color)
-                key.sub?.let { KeyText(it, 11.dp, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+                // A word (`?123`) is smaller than a letter, so its stroke in the letters' weight came out thinner (owner, 6 Dec 2026): Medium, as M3's labels
+                KeyText(label(key.label), labelSize(key.labelSize), color, style = if (key.labelSize == LabelSize.WORD) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.headlineSmall)
+                key.sub?.let { KeyText(it, SMALL_SIZE, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
             }
             key.hint?.let {
-                KeyText(it, 11.dp, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp), MaterialTheme.typography.labelSmall)
+                KeyText(it, SMALL_SIZE, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp), MaterialTheme.typography.labelSmall)
             }
         }
     }
@@ -309,7 +314,7 @@ private fun SpaceLabel(look: KeyLook, color: Color) {
 @Composable
 private fun KeyIcon(@DrawableRes icon: Int, color: Color) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
+        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(KEY_ICON_SIZE))
     }
 }
 
@@ -384,15 +389,27 @@ private val EDIT_ICONS = mapOf(
     "paste" to R.drawable.ic_content_paste,
 )
 
-/** SPEC §3.2, §3.8, §5: letters 24 dp, the number row 20, keypad digits 28, words such as `?123` 14. */
+/**
+ * Letters 28 dp, the number row 23, keypad digits 32, words such as `?123` 18 (owner, 6 Dec 2026: the keys looked empty, the glyphs too small for them; SPEC §3.2, §3.8, §5 had 24, 20, 28 and 14).
+ */
 private fun labelSize(size: LabelSize): Dp = when (size) {
-    LabelSize.LETTER -> 24.dp
-    LabelSize.NUMBER_ROW -> 20.dp
-    LabelSize.KEYPAD -> 28.dp
-    LabelSize.WORD -> WORD_SIZE
+    LabelSize.LETTER -> LETTER_SIZE
+    LabelSize.NUMBER_ROW -> 23.dp
+    LabelSize.KEYPAD -> 32.dp
+    LabelSize.WORD -> KEY_WORD_SIZE
 }
 
+private val LETTER_SIZE = 28.dp
+private val KEY_WORD_SIZE = 18.dp
+
+/** A popup cell's word (a language's name, ".com"): the list's own size, not the keys'. */
 private val WORD_SIZE = 14.dp
+
+/** A key's icon (Shift, Delete, the action, the language key): larger than the SPEC's 24 dp, filling the key as the letters do (owner, 6 Dec 2026). */
+private val KEY_ICON_SIZE = 30.dp
+
+/** The corner hint and a phone key's letters. */
+private val SMALL_SIZE = 12.dp
 
 /** The language list's check mark and its distance from the name; their sum is the popup cell's extra width (`Measures.checkWidth`). */
 val CHECK_SIZE = 18.dp
@@ -511,7 +528,7 @@ private fun PopupChoice(cell: PopupCell, selected: Boolean) {
             }
             else -> {
                 val text = label(cell.label)
-                KeyText(text, if (text.codePointCount(0, text.length) > 1) WORD_SIZE else 24.dp, color)
+                KeyText(text, if (text.codePointCount(0, text.length) > 1) WORD_SIZE else LETTER_SIZE, color)
             }
         }
     }
