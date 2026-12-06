@@ -150,4 +150,23 @@
     <string name="label_left">Left</string>
     <string name="label_right">Right</string>
     <string name="title_split">Split keyboard on large screens</string>
+
+    <!-- Stage 1i: Languages and layouts -->
+    <string name="title_settings_languages">Languages and layouts</string>
+    <string name="desc_layout_phone_language">%1$s, phone language</string>
+    <string name="desc_layout_with">%1$s, with %2$s</string>
+    <string name="button_add_language">Add language</string>
+    <string name="title_layout">Layout</string>
+    <string name="title_type_together">Type together with %1$s</string>
+    <string name="desc_type_together">Suggestions and corrections in both languages</string>
+    <string name="button_remove_language">Remove %1$s</string>
+    <string name="msg_language_removed"><![CDATA[<b>%s</b> removed]]></string>
+    <string name="desc_layout_polish_programmers">QWERTY, Polish programmer’s</string>
+    <string name="button_undo">Undo</string>
+    <string name="button_add">Add</string>
+    <string name="label_remove">Remove</string>
+    <string name="label_move_up">Move up</string>
+    <string name="label_move_down">Move down</string>
+    <string name="label_move_to_top">Move to top</string>
+    <string name="label_move_to_bottom">Move to bottom</string>
 </resources>

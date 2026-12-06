@@ -1,11 +1,13 @@
 package sh.hnet.keyboard.layout
 
 import java.util.Locale
+import kotlinx.serialization.Serializable
 
 /** A keyboard the language key cycles through (SPEC §3.11): a language with its layout, named in its own language for the space bar; [partner] is the phone's language when this one is typed together with it. */
 data class Keyboard(val tag: String, val locale: Locale, val name: String, val layout: LayoutSpec, val partner: Keyboard? = null)
 
 /** A language on the user's list (SPEC §3.11): its layout (null: the language's first) and whether it is typed together with the phone's language. */
+@Serializable
 data class LanguageChoice(val tag: String, val layout: String? = null, val together: Boolean = true)
 
 /**

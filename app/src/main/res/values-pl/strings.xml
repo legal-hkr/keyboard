@@ -148,4 +148,23 @@
     <string name="label_left">Lewa</string>
     <string name="label_right">Prawa</string>
     <string name="title_split">Dzielona klawiatura na dużych ekranach</string>
+
+    <!-- Stage 1i: Languages and layouts -->
+    <string name="title_settings_languages">Języki i układy</string>
+    <string name="desc_layout_phone_language">%1$s, język telefonu</string>
+    <string name="desc_layout_with">%1$s, razem z: %2$s</string>
+    <string name="button_add_language">Dodaj język</string>
+    <string name="title_layout">Układ</string>
+    <string name="title_type_together">Pisz razem z: %1$s</string>
+    <string name="desc_type_together">Podpowiedzi i poprawki w obu językach</string>
+    <string name="button_remove_language">Usuń: %1$s</string>
+    <string name="msg_language_removed"><![CDATA[Usunięto <b>%s</b>]]></string>
+    <string name="desc_layout_polish_programmers">QWERTY, polski programisty</string>
+    <string name="button_undo">Cofnij</string>
+    <string name="button_add">Dodaj</string>
+    <string name="label_remove">Usuń</string>
+    <string name="label_move_up">Przesuń wyżej</string>
+    <string name="label_move_down">Przesuń niżej</string>
+    <string name="label_move_to_top">Przenieś na początek</string>
+    <string name="label_move_to_bottom">Przenieś na koniec</string>
 </resources>

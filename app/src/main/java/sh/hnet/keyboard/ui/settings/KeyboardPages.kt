@@ -44,6 +44,7 @@ import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.R
@@ -60,7 +61,6 @@ import sh.hnet.keyboard.input.LONG_PRESS_MIN
 import sh.hnet.keyboard.input.LONG_PRESS_STEP
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.KeyKind
-import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.ui.components.SettingsGroup
 import sh.hnet.keyboard.ui.components.SettingsGroupHeader
 import sh.hnet.keyboard.ui.components.SettingsPage
@@ -76,7 +76,7 @@ import sh.hnet.keyboard.ui.ime.pitch
 
 /** The keys' settings as stored, and a way to change them; the keyboard follows each change at once. */
 @Composable
-private fun rememberKeyboardSettings(): Pair<KeyboardSettings, ((KeyboardSettings) -> KeyboardSettings) -> Unit> {
+internal fun rememberKeyboardSettings(): Pair<KeyboardSettings, ((KeyboardSettings) -> KeyboardSettings) -> Unit> {
     val context = LocalContext.current
     val preferences = remember { Preferences(context) }
     val scope = rememberCoroutineScope()
@@ -265,7 +265,8 @@ private fun KeyboardPreview(settings: KeyboardSettings, oneHanded: OneHanded) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val controller = remember {
-        val store = LayoutStore { name -> context.assets.open("layouts/$name").bufferedReader().use { it.readText() } }
+        // The process's one layout store (review)
+        val store = (context.applicationContext as KeyboardApplication).layouts
         val phone = Resources.getSystem().configuration.locales[0].language
         KeyboardController(NoField, NoFeedback, store, store.keyboardFor(phone), { 0L }).apply {
             update(settings)

@@ -52,7 +52,7 @@ import sh.hnet.keyboard.ui.components.SettingsPage
  * The Settings root (SPEC §16.2), the app's home: a large flexible top bar, the problem card while the keyboard is turned off or not chosen (handoff review: the family's card in place of the wizard's pages alone, §16.1), then the family's groups – App (Language), Data (Reset), About on its own – and the Try field pinned at the bottom (§2.3). The keyboard's own groups join with their stages.
  */
 @Composable
-fun SettingsRootScreen(onOpenTyping: () -> Unit, onOpenLook: () -> Unit, onOpenFeel: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onOpenLanguages: () -> Unit, onOpenTyping: () -> Unit, onOpenLook: () -> Unit, onOpenFeel: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val status by rememberSetupStatus()
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
@@ -73,6 +73,9 @@ fun SettingsRootScreen(onOpenTyping: () -> Unit, onOpenLook: () -> Unit, onOpenF
                 }
                 // The keyboard's own groups first (SPEC §16.2); the others join them in their stages
                 SettingsGroup(stringResource(R.string.title_settings_group_typing)) {
+                    row { shapes ->
+                        SettingsNavigationRow(shapes, R.drawable.ic_language, stringResource(R.string.title_settings_languages), languagesSummary(settings.languages), onClick = onOpenLanguages)
+                    }
                     row { shapes ->
                         SettingsNavigationRow(shapes, R.drawable.ic_keyboard, stringResource(R.string.title_settings_typing), onClick = onOpenTyping)
                     }

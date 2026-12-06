@@ -168,7 +168,7 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
             Mode.SLIDE -> follow(pointer, effects)
             Mode.PRESS -> {
                 val box = pointer.box ?: return effects
-                val travelled = hypot(x - pointer.startX, y - pointer.startY)
+                val traveled = hypot(x - pointer.startX, y - pointer.startY)
                 when (box.key.kind) {
                     KeyKind.SPACE -> if (abs(x - pointer.startX) > config.slop && box.key.popup.isEmpty) {
                         // A drag along the space bar starts the trackpad at once (SPEC §9.2)
@@ -177,14 +177,14 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                         effects += TouchEffect.TrackpadStarted
                         effects += TouchEffect.TrackpadMoved(x - pointer.startX, y - pointer.startY, time)
                     }
-                    KeyKind.SYMBOLS -> if (box.key.slides && travelled > config.slop) {
+                    KeyKind.SYMBOLS -> if (box.key.slides && traveled > config.slop) {
                         effects += TouchEffect.Released(box)
                         effects += TouchEffect.SlideStarted
                         pointer.mode = Mode.SLIDE
                         pointer.box = null
                         pointer.deadline = null
                     }
-                    KeyKind.CHAR -> if (pointer.sliding || travelled > config.slideThreshold) {
+                    KeyKind.CHAR -> if (pointer.sliding || traveled > config.slideThreshold) {
                         // The press follows the finger to the key it's on (no glide yet: Stage 4 turns this into glide typing)
                         pointer.sliding = true
                         val under = host.hit(x, y)?.takeIf { it.key.kind == KeyKind.CHAR }

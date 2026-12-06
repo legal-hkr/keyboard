@@ -21,13 +21,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -41,11 +44,16 @@ import androidx.navigation3.ui.NavDisplay
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.about.WhatsNew
 import sh.hnet.keyboard.setup.KeyboardSetup
+import sh.hnet.keyboard.ui.components.LocalMessageScope
+import sh.hnet.keyboard.ui.components.LocalSnackbarLift
+import sh.hnet.keyboard.ui.components.LocalSnackbars
 import sh.hnet.keyboard.ui.settings.AboutScreen
 import sh.hnet.keyboard.ui.settings.AppLicenseScreen
 import sh.hnet.keyboard.ui.settings.AppearanceScreen
 import sh.hnet.keyboard.ui.settings.FeelScreen
+import sh.hnet.keyboard.ui.settings.KeyboardLanguageScreen
 import sh.hnet.keyboard.ui.settings.LanguageScreen
+import sh.hnet.keyboard.ui.settings.LanguagesScreen
 import sh.hnet.keyboard.ui.settings.LicensesScreen
 import sh.hnet.keyboard.ui.settings.ResetScreen
 import sh.hnet.keyboard.ui.settings.SettingsRootScreen
@@ -89,61 +97,71 @@ fun KeyboardApp() {
     val spatial: FiniteAnimationSpec<IntOffset> = motion.defaultSpatialSpec()
     val effects: FiniteAnimationSpec<Float> = motion.defaultEffectsSpec()
     val fastEffects: FiniteAnimationSpec<Float> = motion.fastEffectsSpec()
-    val shift = with(LocalDensity.current) { 30.dp.roundToPx() }
+    val density = LocalDensity.current
+    val shift = with(density) { 30.dp.roundToPx() }
+    // The pages' snackbars (Undo after a removal) and the main action rising above a showing one, as Messages' shell
+    val scope = rememberCoroutineScope()
+    var snackbarHeight by remember { mutableStateOf(0.dp) }
+    val snackbarLift = if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0),
-        snackbarHost = {
-            SnackbarHost(snackbars, Modifier.navigationBarsPadding()) { data ->
-                Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
-            }
-        },
-    ) { padding ->
-        NavDisplay(
-            backStack = stack,
-            onBack = back,
-            modifier = Modifier.fillMaxSize().padding(padding),
-            entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator<NavKey>()),
-            transitionSpec = {
-                (slideInHorizontally(spatial) { shift } + fadeIn(effects)) togetherWith
-                    (slideOutHorizontally(spatial) { -shift } + fadeOut(fastEffects))
-            },
-            popTransitionSpec = {
-                (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
-                    (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
-            },
-            predictivePopTransitionSpec = {
-                (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
-                    (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
-            },
-            entryProvider = entryProvider {
-                entry<Screen.Settings> {
-                    SettingsRootScreen(
-                        onOpenTyping = { stack.add(Screen.SettingsTyping) },
-                        onOpenLook = { stack.add(Screen.SettingsLook) },
-                        onOpenFeel = { stack.add(Screen.SettingsFeel) },
-                        onOpenLanguage = { stack.add(Screen.SettingsLanguage) },
-                        onOpenReset = { stack.add(Screen.SettingsReset) },
-                        onOpenAbout = { stack.add(Screen.SettingsAbout) },
-                    )
+    CompositionLocalProvider(LocalSnackbars provides snackbars, LocalMessageScope provides scope, LocalSnackbarLift provides snackbarLift) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0),
+            snackbarHost = {
+                SnackbarHost(snackbars, Modifier.navigationBarsPadding()) { data ->
+                    Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp).onSizeChanged { snackbarHeight = with(density) { it.height.toDp() } })
                 }
-                entry<Screen.SettingsAbout> {
-                    AboutScreen(
-                        onBack = back,
-                        onOpenWhatsNew = { stack.add(Screen.SettingsWhatsNew) },
-                        onOpenLicense = { stack.add(Screen.SettingsLicense) },
-                        onOpenLicenses = { stack.add(Screen.SettingsLicenses) },
-                    )
-                }
-                entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
-                entry<Screen.SettingsTyping> { TypingScreen(onBack = back) }
-                entry<Screen.SettingsLook> { AppearanceScreen(onBack = back) }
-                entry<Screen.SettingsFeel> { FeelScreen(onBack = back) }
-                entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
-                entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
-                entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = back) }
-                entry<Screen.SettingsLicense> { AppLicenseScreen(onBack = back) }
             },
-        )
+        ) { padding ->
+            NavDisplay(
+                backStack = stack,
+                onBack = back,
+                modifier = Modifier.fillMaxSize().padding(padding),
+                entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator<NavKey>()),
+                transitionSpec = {
+                    (slideInHorizontally(spatial) { shift } + fadeIn(effects)) togetherWith
+                        (slideOutHorizontally(spatial) { -shift } + fadeOut(fastEffects))
+                },
+                popTransitionSpec = {
+                    (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
+                        (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
+                },
+                predictivePopTransitionSpec = {
+                    (slideInHorizontally(spatial) { -shift } + fadeIn(effects)) togetherWith
+                        (slideOutHorizontally(spatial) { shift } + fadeOut(fastEffects))
+                },
+                entryProvider = entryProvider {
+                    entry<Screen.Settings> {
+                        SettingsRootScreen(
+                            onOpenLanguages = { stack.add(Screen.SettingsLanguages) },
+                            onOpenTyping = { stack.add(Screen.SettingsTyping) },
+                            onOpenLook = { stack.add(Screen.SettingsLook) },
+                            onOpenFeel = { stack.add(Screen.SettingsFeel) },
+                            onOpenLanguage = { stack.add(Screen.SettingsLanguage) },
+                            onOpenReset = { stack.add(Screen.SettingsReset) },
+                            onOpenAbout = { stack.add(Screen.SettingsAbout) },
+                        )
+                    }
+                    entry<Screen.SettingsAbout> {
+                        AboutScreen(
+                            onBack = back,
+                            onOpenWhatsNew = { stack.add(Screen.SettingsWhatsNew) },
+                            onOpenLicense = { stack.add(Screen.SettingsLicense) },
+                            onOpenLicenses = { stack.add(Screen.SettingsLicenses) },
+                        )
+                    }
+                    entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
+                    entry<Screen.SettingsLanguages> { LanguagesScreen(onBack = back, onOpenLanguage = { stack.add(Screen.SettingsKeyboardLanguage(it)) }) }
+                    entry<Screen.SettingsKeyboardLanguage> { KeyboardLanguageScreen(it.tag, onBack = back) }
+                    entry<Screen.SettingsTyping> { TypingScreen(onBack = back) }
+                    entry<Screen.SettingsLook> { AppearanceScreen(onBack = back) }
+                    entry<Screen.SettingsFeel> { FeelScreen(onBack = back) }
+                    entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
+                    entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
+                    entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = back) }
+                    entry<Screen.SettingsLicense> { AppLicenseScreen(onBack = back) }
+                },
+            )
+        }
     }
 }

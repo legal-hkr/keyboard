@@ -16,12 +16,15 @@ import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
 import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.input.KeyboardSettings
 import sh.hnet.keyboard.input.LONG_PRESS_MAX
 import sh.hnet.keyboard.input.LONG_PRESS_MIN
 import sh.hnet.keyboard.input.LONG_PRESS_STEP
 import sh.hnet.keyboard.input.Vibration
+import sh.hnet.keyboard.layout.LanguageChoice
 
 /** The side the one-handed keys are pushed to (SPEC §10.3). */
 enum class Side { LEFT, RIGHT }
@@ -56,6 +59,7 @@ class Preferences(context: Context) {
     private val soundKey = booleanPreferencesKey("key_sound")
     private val heightKey = stringPreferencesKey("height")
     private val splitKey = booleanPreferencesKey("split")
+    private val languagesKey = stringPreferencesKey("languages")
 
     /** The keys' settings (SPEC §16.2), each with its default until the user changes it. */
     val settings: Flow<KeyboardSettings> = data.map(::read)
@@ -74,6 +78,7 @@ class Preferences(context: Context) {
         prefs.keep(soundKey, next.sound, defaults.sound)
         prefs.keep(heightKey, next.height.name, defaults.height.name)
         prefs.keep(splitKey, next.split, defaults.split)
+        prefs.keep(languagesKey, encodeLanguages(next.languages), encodeLanguages(defaults.languages))
     }
 
     private fun <T> MutablePreferences.keep(key: Stored.Key<T>, value: T, default: T) {
@@ -94,6 +99,8 @@ class Preferences(context: Context) {
             sound = prefs[soundKey] ?: defaults.sound,
             height = prefs[heightKey]?.let { name -> KeyHeight.entries.firstOrNull { it.name == name } } ?: defaults.height,
             split = prefs[splitKey] ?: defaults.split,
+            // A list that can't be read, or an empty one, is the default list
+            languages = prefs[languagesKey]?.let(::decodeLanguages) ?: defaults.languages,
         )
     }
 
@@ -105,12 +112,12 @@ class Preferences(context: Context) {
         it[oneHandedSideKey] = value.side.name
     }
 
-    /** A change that can't be written (a full disk) is lost, not a crash. */
-    private suspend fun write(change: (MutablePreferences) -> Unit) {
-        try {
-            store.edit(change)
-        } catch (_: IOException) {
-        }
+    /** A change that can't be written (a full disk) is lost, not a crash; false then, so the caller doesn't report it done (review). */
+    private suspend fun write(change: (MutablePreferences) -> Unit): Boolean = try {
+        store.edit(change)
+        true
+    } catch (_: IOException) {
+        false
     }
 
     private companion object {
@@ -128,3 +135,12 @@ class Preferences(context: Context) {
         }
     }
 }
+
+private val json = Json { ignoreUnknownKeys = true }
+private val LANGUAGES = ListSerializer(LanguageChoice.serializer())
+
+/** The user's languages as stored: JSON, so a later version can add to a language's choices. */
+internal fun encodeLanguages(languages: List<LanguageChoice>): String = json.encodeToString(LANGUAGES, languages)
+
+/** The stored list; null for one that can't be read or is empty (the defaults then). */
+internal fun decodeLanguages(text: String): List<LanguageChoice>? = runCatching { json.decodeFromString(LANGUAGES, text) }.getOrNull()?.takeIf { it.isNotEmpty() }

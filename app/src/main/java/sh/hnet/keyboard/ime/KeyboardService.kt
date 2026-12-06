@@ -36,12 +36,12 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.MainActivity
 import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.input.Field
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.KeyKind
-import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.ui.ime.KeyboardWindow
 import sh.hnet.keyboard.ui.ime.PREVIEW_ZONE
 import sh.hnet.keyboard.ui.theme.KeyboardTheme
@@ -129,20 +129,25 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         unlocked.value = getSystemService(UserManager::class.java).isUserUnlocked
         controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(phoneLanguage()), SystemClock::uptimeMillis)
-        updateKeyboards()
-        // The language Android has as current (it remembers it across restarts); the user's switches go back to Android as its subtype
-        getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it)) }
-        controller.onKeyboard = { keyboard -> subtypeOf(keyboard.tag)?.let { switchInputMethod(methodId, it) } }
         controller.locked = !unlocked.value
-        // One-handed mode as kept, and kept again when the user changes it (SPEC §10.3)
         val preferences = Preferences(this)
-        // The first value before the first frame (a tiny file), so the keys don't jump from full width (review)
-        controller.restore(runBlocking { preferences.oneHanded.first() })
-        lifecycleScope.launch { preferences.oneHanded.collect(controller::restore) }
-        // The keys' settings the same way: the first before the first frame (the number row changes the height), then every change from the app's pages
+        // The settings and one-handed mode before the first frame (a tiny file: the number row changes the height, one-handed the width), then every change from the app's pages
         controller.update(runBlocking { preferences.settings.first() })
-        lifecycleScope.launch { preferences.settings.collect(controller::update) }
+        controller.restore(runBlocking { preferences.oneHanded.first() })
+        // The user's languages, then the one Android has as current (it remembers it across restarts); the user's switches go back to Android as its subtype
+        // Android hears of a switch from the first list on: the phone's language may not be on it (review)
+        controller.onKeyboard = { keyboard -> subtypeOf(keyboard.tag)?.let { switchInputMethod(methodId, it) } }
+        updateKeyboards()
+        getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it)) }
         controller.onOneHanded = { value -> lifecycleScope.launch { preferences.setOneHanded(value) } }
+        lifecycleScope.launch {
+            preferences.settings.collect {
+                controller.update(it)
+                // The list of languages may have changed (SPEC §3.11)
+                updateKeyboards()
+            }
+        }
+        lifecycleScope.launch { preferences.oneHanded.collect(controller::restore) }
         if (!unlocked.value) {
             ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
             watchingUnlock = true
@@ -204,7 +209,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         controller.selectLanguage(tagOf(newSubtype))
     }
 
-    private val store by lazy { LayoutStore { name -> assets.open("layouts/$name").bufferedReader().use { it.readText() } } }
+    private val store get() = (application as KeyboardApplication).layouts
 
     /** This input method's id as Android knows it. */
     private val methodId by lazy { ComponentName(this, KeyboardService::class.java).flattenToShortString() }
