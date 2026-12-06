@@ -99,6 +99,9 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
         var selected: Pair<Int, Int>? = null
         var repeated = false
         var sliding = false
+
+        /** The `?123` key a symbol slide started from, until the finger leaves its place. */
+        var slideFrom: KeyBox? = null
     }
 
     private val pointers = LinkedHashMap<Long, Pointer>()
@@ -181,6 +184,7 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                         effects += TouchEffect.Released(box)
                         effects += TouchEffect.SlideStarted
                         pointer.mode = Mode.SLIDE
+                        pointer.slideFrom = box.takeIf { it.touch.contains(x, y) }
                         pointer.box = null
                         pointer.deadline = null
                     }
@@ -211,7 +215,19 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
             Mode.PRESS -> if (box != null) {
                 when (box.key.kind) {
                     KeyKind.CHAR, KeyKind.PAUSE -> effects += TouchEffect.Type(box, box.key.text)
-                    KeyKind.SHIFT -> effects += TouchEffect.ShiftUp(time)
+                    KeyKind.SHIFT -> {
+                        // A chord let go Shift first: its letters, held a while already, are typed before Shift goes up, so they take its capital and Shift ends as a chord (review, 6 Dec 2026); a letter just down is a fast typist's roll out of a tap on Shift, which stays a tap (it may turn Caps lock off)
+                        for (other in pointers.values) {
+                            val held = other.box ?: continue
+                            if (other.mode != Mode.PRESS || other.downTime < pointer.downTime || time - other.downTime < CHORD_MS) continue
+                            if (held.key.kind != KeyKind.CHAR && held.key.kind != KeyKind.PAUSE) continue
+                            effects += TouchEffect.Type(held, held.key.text)
+                            effects += TouchEffect.Released(held)
+                            other.mode = Mode.DONE
+                            other.deadline = null
+                        }
+                        effects += TouchEffect.ShiftUp(time)
+                    }
                     // A key that repeated was its own taps
                     KeyKind.DELETE, KeyKind.EDIT -> if (!pointer.repeated) effects += TouchEffect.Tap(box)
                     KeyKind.EMPTY -> Unit
@@ -240,7 +256,9 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                     if (box.key.kind == KeyKind.CHAR) effects += TouchEffect.Type(box, box.key.text)
                     effects += TouchEffect.Released(box)
                 }
-                effects += TouchEffect.SlideEnded
+                // A finger that never left `?123`'s place: a tap that moved a little, with a tap's sound, and the symbols stay (review, 6 Dec 2026)
+                val from = pointer.slideFrom
+                if (from != null) effects += TouchEffect.Tap(from) else effects += TouchEffect.SlideEnded
             }
             // Lifting the second finger keeps the selection; lifting both ends the trackpad (SPEC §9.2)
             Mode.SELECTING, Mode.DONE -> Unit
@@ -320,7 +338,9 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
         val layout = pointer.popup ?: return
         if (!pointer.free && hypot(pointer.x - pointer.originX, pointer.y - pointer.originY) < config.deadZone) return
         pointer.free = true
-        val cell = layout.cellAt(pointer.x, pointer.y, config.cancelBelow)
+        // A row's height below the popup, and never within the pressed key's own touch area: the finger starts on the key, a row under the popup (SPEC §3.4; review, 6 Dec 2026)
+        val below = maxOf(config.cancelBelow, (pointer.box?.touch?.bottom ?: 0f) - layout.container.bottom)
+        val cell = layout.cellAt(pointer.x, pointer.y, below)
         if (cell != pointer.selected) {
             pointer.selected = cell
             effects += TouchEffect.PopupSelected(cell)
@@ -329,6 +349,9 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
 
     /** The symbol slide's finger on the symbols: the key under it is the one pressed (SPEC §9.3). */
     private fun follow(pointer: Pointer, effects: MutableList<TouchEffect>) {
+        // Nothing pressed while the finger is still on `?123`'s place (the symbols' ABC is there)
+        if (pointer.slideFrom?.touch?.contains(pointer.x, pointer.y) == true) return
+        pointer.slideFrom = null
         val under = host.hit(pointer.x, pointer.y)?.takeIf { it.key.kind != KeyKind.EMPTY }
         if (under?.key?.id == pointer.box?.key?.id) return
         pointer.box?.let { effects += TouchEffect.Released(it) }
@@ -337,6 +360,9 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
     }
 
     companion object {
+        /** How long a letter is held down with Shift before Shift lifts for the two to be a chord rather than a roll out of a tap on Shift. */
+        const val CHORD_MS = 60L
+
         /** Delete held (SPEC §3.10): repeats after 400 ms every 50 ms; after 1.5 s whole words every 150 ms. */
         const val REPEAT_START_MS = 400L
         const val REPEAT_EVERY_MS = 50L

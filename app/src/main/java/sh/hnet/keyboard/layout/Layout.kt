@@ -64,7 +64,7 @@ data class KeySpec(
 data class PeriodPopup(val near: List<String> = emptyList(), val far: List<String> = emptyList())
 
 /**
- * A layout file (`assets/layouts/<id>.json`, SPEC §3.12): the rows of the letters (the bottom row is the keyboard's own, §3.6), the long-press lists, the period's popup and the text direction. [numberHints] puts the digits on the top row's long press while the number row is off (§3.4).
+ * A layout file (`assets/layouts/<id>.json`, SPEC §3.12): the rows of the letters (the bottom row is the keyboard's own, §3.6), the long-press lists, the period's popup and the text direction. [numberHints] puts the digits on the top row's long press while the number row is off (§3.4). [letters] are the language's own letters beyond the basic Latin ones (Polish: ą ć ę ł ń ó ś ź ż): in a long-press list merged with another language's they come first, whichever language leads (review, 6 Dec 2026).
  */
 data class LayoutSpec(
     val id: String,
@@ -72,6 +72,7 @@ data class LayoutSpec(
     val name: String,
     val rows: List<List<KeySpec>>,
     val numberHints: Boolean = true,
+    val letters: Set<String> = emptySet(),
     val period: PeriodPopup = PeriodPopup(),
     val rtl: Boolean = false,
 )
@@ -105,6 +106,7 @@ object LayoutParser {
             name = root.string("name") ?: "",
             rows = rows,
             numberHints = root["numberHints"]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: true,
+            letters = (root["letters"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty().toSet(),
             period = root["period"]?.let { json.decodeFromJsonElement(PeriodPopup.serializer(), it) } ?: PeriodPopup(),
             rtl = root.string("direction") == "rtl",
         )

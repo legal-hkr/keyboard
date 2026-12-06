@@ -92,6 +92,7 @@
 
     <!-- Stage 1e: one-handed mode and the split keyboard -->
     <string name="tooltip_one_handed">Tryb jednej ręki</string>
+    <string name="tooltip_keys">Klawisze ekranowe (Alt+K)</string>
     <string name="content_description_one_handed_move_left">Przesuń w lewo</string>
     <string name="content_description_one_handed_move_right">Przesuń w prawo</string>
     <string name="content_description_one_handed_full">Pełna szerokość</string>

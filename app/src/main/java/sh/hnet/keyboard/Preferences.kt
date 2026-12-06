@@ -11,11 +11,15 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStoreFile
+import java.io.File
 import java.io.IOException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import sh.hnet.keyboard.input.KeyHeight
@@ -41,13 +45,26 @@ class Preferences(context: Context) {
     private val oneHandedKey = booleanPreferencesKey("one_handed")
     private val oneHandedSideKey = stringPreferencesKey("one_handed_side")
 
-    /** The stored values; a file that can't be read gives the defaults rather than stopping the keyboard (review). */
-    private val data: Flow<Stored> = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+    /** The stored values; a file that can't be read gives the defaults rather than stopping the keyboard (review) – only if nothing was read yet, a collector keeps what it has otherwise – and the store is read again a while later, so a collector keeps following later changes (a plain catch would end the flow; review, 6 Dec 2026). */
+    private val data: Flow<Stored> = flow {
+        var delivered = false
+        emitAll(store.data.onEach { delivered = true }.retryWhen { cause, attempt ->
+            if (cause !is IOException) return@retryWhen false
+            if (!delivered) {
+                delivered = true
+                emit(emptyPreferences())
+            }
+            // 1 s, then longer, at most a minute
+            delay(minOf(RETRY_MS shl attempt.coerceAtMost(6L).toInt(), RETRY_MAX_MS))
+            true
+        })
+    }
 
     /** One-handed mode (SPEC §10.3): off by default, the right side; it stays on until Full width. */
-    val oneHanded: Flow<OneHanded> = data.map { prefs ->
+    val oneHanded: Flow<OneHanded> = data.map(::readOneHanded)
+
+    private fun readOneHanded(prefs: Stored) =
         OneHanded(prefs[oneHandedKey] ?: false, prefs[oneHandedSideKey]?.let { name -> Side.entries.firstOrNull { it.name == name } } ?: Side.RIGHT)
-    }
 
     private val autoCapitalsKey = booleanPreferencesKey("auto_capitals")
     private val doubleSpaceKey = booleanPreferencesKey("double_space_period")
@@ -88,8 +105,11 @@ class Preferences(context: Context) {
         if (value == default) remove(key) else set(key, value)
     }
 
-    /** A backup's restore (SPEC §16.2): the keys' settings and one-handed mode replaced at once; false when it can't be written. */
-    suspend fun replace(settings: KeyboardSettings, oneHanded: OneHanded): Boolean = write { prefs ->
+    /**
+     * A backup's restore (SPEC §16.2): the keys' settings and one-handed mode replaced at once by [change] of what is stored, in the same write, so a change the keyboard makes meanwhile (one-handed mode) isn't undone by an older copy (review, 6 Dec 2026); false when it can't be written.
+     */
+    suspend fun replace(change: (KeyboardSettings, OneHanded) -> Pair<KeyboardSettings, OneHanded>): Boolean = write { prefs ->
+        val (settings, oneHanded) = change(read(prefs), readOneHanded(prefs))
         prefs.clear()
         putSettings(prefs, settings)
         prefs[oneHandedKey] = oneHanded.on
@@ -144,9 +164,14 @@ class Preferences(context: Context) {
                 // A damaged file starts over with the defaults
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
             ) {
-                context.applicationContext.createDeviceProtectedStorageContext().preferencesDataStoreFile("settings")
+                // The device-protected context's own files directory. Not preferencesDataStoreFile(): it takes the context's applicationContext.filesDir, which is credential-encrypted storage whatever context it is called on, so the keyboard read an empty store before the first unlock and kept it afterwards (review, 6 Dec 2026).
+                File(context.applicationContext.createDeviceProtectedStorageContext().filesDir, "datastore/settings.preferences_pb")
             }.also { instance = it }
         }
+
+        /** How long a store that couldn't be read waits before it is read again, doubled each time up to [RETRY_MAX_MS]. */
+        const val RETRY_MS = 1_000L
+        const val RETRY_MAX_MS = 60_000L
     }
 }
 

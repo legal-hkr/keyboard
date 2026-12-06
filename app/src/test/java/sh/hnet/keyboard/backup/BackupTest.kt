@@ -26,7 +26,7 @@ class BackupTest {
     )
     private val oneHanded = OneHanded(on = true, side = Side.LEFT)
     private val sample = Backup.of(settings, oneHanded, "0.1.0", 1, "2026-12-06T10:00:00Z")
-    private val shipped = setOf("pl", "en")
+    private val shipped = mapOf("pl" to setOf("qwerty_pl"), "en" to setOf("qwerty_us"))
     private val defaults = Restored(KeyboardSettings(), OneHanded())
 
     private fun restore(backup: BackupFile, current: Restored = defaults) = Backup.restored(backup, current, shipped)
@@ -48,6 +48,46 @@ class BackupTest {
         // A version that isn't a number is no crash (review)
         assertTrue(Backup.check("""{"format":"sh.hnet.keyboard.backup","formatVersion":{}}""") is BackupCheck.NotOurs)
         assertTrue(Backup.check("""{"format":"sh.hnet.keyboard.backup","formatVersion":[1]}""") is BackupCheck.NotOurs)
+        // No format before the first (review)
+        assertTrue(Backup.check("""{"format":"sh.hnet.keyboard.backup","formatVersion":0,"appVersion":"0.1.0","appVersionCode":1,"createdAt":"x"}""") is BackupCheck.NotOurs)
+        assertTrue(Backup.check("""{"format":"sh.hnet.keyboard.backup","formatVersion":-1,"appVersion":"0.1.0","appVersionCode":1,"createdAt":"x"}""") is BackupCheck.NotOurs)
+    }
+
+    @Test
+    fun `a byte order mark before the file is no reason to refuse it`() {
+        assertEquals(BackupCheck.Valid(sample), Backup.check("\uFEFF" + Backup.encode(sample)))
+    }
+
+    @Test
+    fun `a value of the wrong type gives its default, the rest is restored`() {
+        val text = Backup.encode(sample)
+            .replace("\"vibration\": \"STRONG\"", "\"vibration\": 3")
+            .replace("\"longPressDelay\": 500", "\"longPressDelay\": \"500\"")
+            .replace("\"autoCapitals\": false", "\"autoCapitals\": \"false\"")
+            .replace("\"together\": false", "\"together\": 1")
+        val check = Backup.check(text)
+        assertTrue(check is BackupCheck.Valid)
+        val restored = restore((check as BackupCheck.Valid).backup)
+        val defaults = KeyboardSettings()
+        assertEquals(defaults.vibration, restored.settings.vibration)
+        assertEquals(defaults.longPressMs, restored.settings.longPressMs)
+        assertEquals(defaults.autoCapitals, restored.settings.autoCapitals)
+        // The rest as saved, the language with its default pairing
+        assertEquals(settings.height, restored.settings.height)
+        assertEquals(settings.sound, restored.settings.sound)
+        assertEquals(oneHanded, restored.oneHanded)
+        assertEquals(listOf(LanguageChoice("en"), LanguageChoice("pl", layout = "qwerty_pl")), restored.settings.languages)
+        // A section of the wrong kind is an empty one; a language without a tag is left out
+        val odd = Backup.check("""{"format":"sh.hnet.keyboard.backup","formatVersion":1,"appVersion":"0.1.0","appVersionCode":1,"createdAt":"x","settings":"x","languages":[{"tag":5},"pl",{"tag":"pl"}]}""")
+        assertTrue(odd is BackupCheck.Valid)
+        val oddBackup = (odd as BackupCheck.Valid).backup
+        assertEquals(BackupSettings(), oddBackup.settings)
+        assertEquals(listOf(BackupLanguage("pl")), oddBackup.languages)
+        // A section that is null is absent: it stays as it is
+        val none = Backup.check("""{"format":"sh.hnet.keyboard.backup","formatVersion":1,"appVersion":"0.1.0","appVersionCode":1,"createdAt":"x","settings":null,"languages":null}""")
+        assertTrue(none is BackupCheck.Valid)
+        val current = Restored(settings, oneHanded)
+        assertEquals(current, restore((none as BackupCheck.Valid).backup, current))
     }
 
     @Test
@@ -79,6 +119,8 @@ class BackupTest {
         assertEquals(KeyHeight.MEDIUM, restored.settings.height)
         assertEquals(Side.RIGHT, restored.oneHanded.side)
         assertEquals(listOf(LanguageChoice("pl")), restored.settings.languages)
+        // A layout the language doesn't ship is left to the language's default (review)
+        assertEquals(listOf(LanguageChoice("pl")), restore(sample.copy(languages = listOf(BackupLanguage("pl", "azerty_fr")))).settings.languages)
         // Only languages this version doesn't ship: the default list
         assertEquals(KeyboardSettings().languages, restore(sample.copy(languages = listOf(BackupLanguage("de")))).settings.languages)
     }

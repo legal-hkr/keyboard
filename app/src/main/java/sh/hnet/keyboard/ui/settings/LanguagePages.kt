@@ -133,6 +133,9 @@ private fun rememberRemoveLanguage(): (String) -> Unit {
 @Composable
 fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {
     val (settings, update) = rememberKeyboardSettings()
+    val context = LocalContext.current
+    val preferences = remember { Preferences(context) }
+    val scope = LocalMessageScope.current
     val store = layoutStore()
     val phone = phoneLanguage()
     val remove = rememberRemoveLanguage()
@@ -152,12 +155,14 @@ fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {
             if (a >= 0 && b >= 0) rows.add(b, rows.removeAt(a))
         },
         onDrop = { _ ->
-            pending = rows.toList()
-            reorderTo(update, rows.toList())
+            val order = rows.toList()
+            pending = order
+            // A drop that can't be written (a full disk) goes back to the stored order, and the list follows the store again (review, 6 Dec 2026)
+            scope.launch { if (!preferences.updateSettings(reordered(order)) && pending == order) pending = null }
         },
     )
     val stored = settings.languages.map { it.tag }
-    LaunchedEffect(stored, reorder.draggedKey) {
+    LaunchedEffect(stored, reorder.draggedKey, pending) {
         if (reorder.draggedKey != null) return@LaunchedEffect
         pending?.let { order ->
             if (order != stored) return@LaunchedEffect
@@ -185,7 +190,7 @@ fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {
                 }
                 val dragged = reorder.draggedKey == tag
                 val shape = groupShapes(position, rows.size).shape
-                val moves = moveActions(position, rows.size) { to -> reorderTo(update, rows.toMutableList().apply { add(to, removeAt(position)) }) }
+                val moves = moveActions(position, rows.size) { to -> update(reordered(rows.toMutableList().apply { add(to, removeAt(position)) })) }
                 val removeAction = CustomAccessibilityAction(stringResource(R.string.label_remove)) { remove(tag); true }
                 Box(
                     Modifier
@@ -235,13 +240,11 @@ fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {
     }
 }
 
-/** Stores the list in the order of [tags]. */
-private fun reorderTo(update: ((KeyboardSettings) -> KeyboardSettings) -> Unit, tags: List<String>) {
-    update { settings ->
-        val byTag = settings.languages.associateBy { it.tag }
-        val ordered = tags.mapNotNull { byTag[it] }
-        settings.copy(languages = ordered + settings.languages.filter { it.tag !in tags })
-    }
+/** The stored languages in the order of [tags]; any not among them keep their place after those. */
+private fun reordered(tags: List<String>): (KeyboardSettings) -> KeyboardSettings = { settings ->
+    val byTag = settings.languages.associateBy { it.tag }
+    val ordered = tags.mapNotNull { byTag[it] }
+    settings.copy(languages = ordered + settings.languages.filter { it.tag !in tags })
 }
 
 /**

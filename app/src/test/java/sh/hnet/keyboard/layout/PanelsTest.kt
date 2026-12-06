@@ -95,8 +95,21 @@ class PanelsTest {
     @Test
     fun `more than seven choices wrap to a second row`() {
         val o = keys(Panels.build(Fixtures.input(layout = "qwerty_us", partner = "qwerty_pl"))).first { it.text == "o" }
-        // ó 9 ö ô ø ò õ œ
+        // ó 9 ò ô ö õ ø œ
         assertEquals(listOf(7, 1), o.popup.rows.map { it.size })
+    }
+
+    @Test
+    fun `Polski paired with an English phone keeps the Polish letters first (review, 6 Dec 2026)`() {
+        val paired = keys(Panels.build(Fixtures.input(layout = "qwerty_pl", partner = "qwerty_us")))
+        fun choices(letter: String) = paired.first { it.text == letter }.popup.rows.flatten().map { it.text }
+        assertEquals(listOf("ę", "3", "é", "è", "ê", "ë", "ē"), choices("e"))
+        assertEquals(listOf("ą", "á", "à", "â", "ä", "ã", "å", "æ"), choices("a"))
+        assertEquals(listOf("ś", "ß", "š"), choices("s"))
+        assertEquals(listOf("ć", "ç", "č"), choices("c"))
+        assertEquals(listOf("ń", "ñ"), choices("n"))
+        assertEquals(listOf("ó", "9", "ö", "ô", "ø", "ò", "õ", "œ"), choices("o"))
+        assertEquals(listOf("1", "2", "ę", "4", "5", "6", "7", "8", "ó", "0"), paired.take(10).map { it.hint })
     }
 
     @Test

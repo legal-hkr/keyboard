@@ -122,6 +122,7 @@ object Panels {
 
     private fun letters(input: PanelInput, next: () -> Int): List<PanelRow> {
         val partnerPopups = input.partner?.rows?.flatten()?.filter { it.kind == KeyKind.CHAR && it.popup.isNotEmpty() }?.associate { it.text to it.popup }.orEmpty()
+        val alphabet = input.layout.letters + input.partner?.letters.orEmpty()
         val rows = mutableListOf<PanelRow>()
         if (input.numberRow) {
             rows += PanelRow(DIGITS.map { Key(next(), KeyKind.CHAR, it, labelSize = LabelSize.NUMBER_ROW) }, height = NUMBER_ROW_HEIGHT)
@@ -132,7 +133,7 @@ object Panels {
             var column = 0
             rows += PanelRow(row.map { spec ->
                 val digit = if (digits && spec.kind == KeyKind.CHAR) DIGITS.getOrNull(column++) else null
-                val own = ((partnerPopups[spec.text] ?: emptyList()) + spec.popup).distinct()
+                val own = merged(spec.popup, partnerPopups[spec.text].orEmpty(), alphabet)
                 // The layout says where the digit stands among the letters ("{digit}" after ę and ó in Polish); elsewhere it comes first
                 val choices = when {
                     digit == null -> own - DIGIT_PLACE
@@ -144,6 +145,15 @@ object Panels {
         }
         rows += bottomRow(input, next, home = KeyKind.SYMBOLS)
         return rows
+    }
+
+    /**
+     * A letter's long-press list with the paired language's (SPEC §3.4): the languages' own letters first (ę before é, whichever language leads; review, 6 Dec 2026), then the digit's place where a layout marks it, then the rest, the keyboard's own before the partner's. Without a partner the layout's own order.
+     */
+    private fun merged(own: List<String>, partner: List<String>, alphabet: Set<String>): List<String> {
+        if (partner.isEmpty()) return own
+        val all = (own + partner).distinct()
+        return all.filter { it in alphabet } + all.filter { it == DIGIT_PLACE } + all.filter { it !in alphabet && it != DIGIT_PLACE }
     }
 
     private fun symbolPage(input: PanelInput, page: LayoutSpec?, next: () -> Int): List<PanelRow> {

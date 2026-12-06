@@ -6,6 +6,7 @@ import android.provider.OpenableColumns
 import androidx.core.content.edit
 import java.io.IOException
 import java.time.Instant
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,9 @@ class BackupManager(context: Context) {
             stamps.edit { putLong(LAST_BACKUP, now) }
             _lastBackup.value = now
             Created.Saved(fileName)
+        } catch (e: CancellationException) {
+            // Not a failure: the caller went away (review)
+            throw e
         } catch (e: IOException) {
             Created.Failed(fileName, e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
         } catch (e: SecurityException) {
@@ -66,6 +70,8 @@ class BackupManager(context: Context) {
                 read
             }
             Picked(fileName, Backup.check(bytes.toString(Charsets.UTF_8)))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
             Picked(fileName, null, e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
         } catch (e: SecurityException) {
@@ -76,11 +82,13 @@ class BackupManager(context: Context) {
     }
 
     /** Replaces the keyboard's settings, languages and one-handed mode with the backup's; what it leaves out returns to its default. False when it can't be written. */
-    suspend fun restore(backup: BackupFile): Boolean {
-        val current = Restored(preferences.settings.first(), preferences.oneHanded.first())
-        val shipped = (app as KeyboardApplication).layouts.index.languages.map { it.tag }.toSet()
-        val restored = Backup.restored(backup, current, shipped)
-        return preferences.replace(restored.settings, restored.oneHanded)
+    suspend fun restore(backup: BackupFile): Boolean = withContext(Dispatchers.IO) {
+        // The layout index may be read here for the first time (an asset): off the main thread (review)
+        val shipped = (app as KeyboardApplication).layouts.index.languages.associate { it.tag to it.layouts.toSet() }
+        preferences.replace { settings, oneHanded ->
+            val restored = Backup.restored(backup, Restored(settings, oneHanded), shipped)
+            restored.settings to restored.oneHanded
+        }
     }
 
     /** The name the picker shows for [uri]; null when its provider doesn't say. Never logged. */

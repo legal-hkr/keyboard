@@ -50,7 +50,7 @@ val PREVIEW_ZONE = 24.dp
  * The keyboard's window (SPEC §2.1), top to bottom: the preview zone, the strip, the keys area and the system's navigation area, the ground (`surface-container`) continuing under it. Sizes are the default height's: a 48 dp strip and rows of 54 dp with 4 dp above and below in portrait, a 40 dp strip and rows at 0.7 of the pitch in landscape (§10.1). With a physical keyboard in use the keys are left out and the strip stays (§18).
  */
 @Composable
-fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown: Boolean, onOpenSettings: () -> Unit) {
+fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown: Boolean, keysWanted: Boolean?, onKeys: () -> Unit, onOpenSettings: () -> Unit) {
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Unfolded foldables and tablets (SPEC §10.2)
@@ -76,6 +76,8 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                 editing = editing,
                 oneHanded = controller.oneHanded.on.takeIf { !large },
                 unlocked = unlocked,
+                keysWanted = keysWanted,
+                onKeys = onKeys,
                 onEditing = controller::toggleEditing,
                 onOneHanded = controller::toggleOneHanded,
                 onOpenSettings = onOpenSettings,
@@ -131,7 +133,7 @@ fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Me
  * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toggleColors = IconButtonDefaults.iconToggleButtonColors(
         contentColor = scheme.onSurfaceVariant,
@@ -143,6 +145,16 @@ private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: B
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Only over a physical keyboard: its keys on screen too (Alt+K)
+        if (keysWanted != null) {
+            TooltipIconToggleButton(
+                R.drawable.ic_keyboard,
+                stringResource(R.string.tooltip_keys),
+                checked = keysWanted,
+                onCheckedChange = { onKeys() },
+                colors = toggleColors,
+            )
+        }
         TooltipIconToggleButton(
             R.drawable.ic_open_with,
             stringResource(R.string.tooltip_editing),

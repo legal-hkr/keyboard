@@ -88,6 +88,13 @@ private class FakeField(text: String = "") : TextTarget {
     }
 
     override fun batch(block: () -> Unit) = block()
+
+    var selectionRequests = 0
+
+    override fun requestSelection(): Boolean {
+        selectionRequests++
+        return reportsText
+    }
 }
 
 /** At 1 px per dp on a 360 dp phone, the default height, a 300 ms long press. */
@@ -327,10 +334,10 @@ class KeyboardControllerTest {
     }
 
     @Test
-    fun `the trackpad uses arrow keys where the app gives no text, and lines always`() {
+    fun `the trackpad uses arrow keys where the app gives no text, and lines in a field of several lines`() {
         field.commit("abc")
         field.reportsText = false
-        start(InputType.TYPE_CLASS_TEXT)
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
         val space = box(KeyKind.SPACE)
         controller.down(1, space.touch.centerX, space.touch.centerY, now)
         drag(1, space, -20f)
@@ -339,6 +346,54 @@ class KeyboardControllerTest {
         assertTrue(KeyEvent.KEYCODE_DPAD_LEFT in field.keys)
         assertTrue(KeyEvent.KEYCODE_DPAD_UP in field.keys)
         assertTrue(field.keys.all { it == KeyEvent.KEYCODE_DPAD_LEFT || it == KeyEvent.KEYCODE_DPAD_UP })
+    }
+
+    @Test
+    fun `the trackpad sends no lines in one line, and no arrow past the text's edge (review, 6 Dec 2026)`() {
+        field.commit("abc")
+        field.reportsText = false
+        start(InputType.TYPE_CLASS_TEXT)
+        val space = box(KeyKind.SPACE)
+        controller.down(1, space.touch.centerX, space.touch.centerY, now)
+        drag(1, space, 0f, -60f)
+        controller.up(1, now)
+        assertTrue(KeyEvent.KEYCODE_DPAD_UP !in field.keys)
+        // At the start of a field of several lines: neither up nor left (they'd move the focus away)
+        val empty = FakeField()
+        val other = KeyboardController(empty, feedback, Fixtures.store, Fixtures.store.keyboardFor("pl"), { now })
+        other.resize(360f, MEASURES)
+        other.start(Field.of(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, 0), -1, -1)
+        val bar = other.geometry!!.keys.first { it.key.kind == KeyKind.SPACE }
+        other.down(1, bar.touch.centerX, bar.touch.centerY, now)
+        for (step in 1..12) {
+            now += 50
+            other.move(1, bar.touch.centerX - step * 5f, bar.touch.centerY - step * 5f, now)
+        }
+        other.up(1, now)
+        assertEquals(emptyList<Int>(), empty.keys)
+    }
+
+    @Test
+    fun `a restart by Android takes the field's selection now, not its first one (review, 6 Dec 2026)`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        type("hello")
+        // A rotation: the EditorInfo of the field's start, everything selected then; the app's report comes after
+        controller.start(Field.of(InputType.TYPE_CLASS_TEXT, 0), 0, 5, restarting = true)
+        assertEquals(1, field.selectionRequests)
+        assertFalse(controller.canCopy)
+        controller.selectionChanged(field.start, field.end)
+        assertFalse(controller.canCopy)
+        tap(box(KeyKind.DELETE))
+        assertEquals("hell", field.text.toString())
+    }
+
+    @Test
+    fun `a visible password copies and previews, a hidden one doesn't (review, 6 Dec 2026)`() {
+        field.commit("abc")
+        controller.start(Field.of(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, 0), 0, 3)
+        assertTrue(controller.canCopy)
+        controller.start(Field.of(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, 0), 0, 3)
+        assertFalse(controller.canCopy)
     }
 
     @Test
@@ -352,6 +407,39 @@ class KeyboardControllerTest {
         controller.up(100, now)
         tap(box("c"))
         assertEquals("ABc", field.text.toString())
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+    }
+
+    @Test
+    fun `Shift let go before the letter it holds still gives the capital (review, 6 Dec 2026)`() {
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        // At the sentence's start (automatic Once): Shift down, t down, Shift up, t up
+        val shift = box(KeyKind.SHIFT)
+        val t = box("t")
+        controller.down(100, shift.touch.centerX, shift.touch.centerY, now)
+        controller.down(101, t.touch.centerX, t.touch.centerY, now + 20)
+        controller.up(100, now + 120)
+        controller.up(101, now + 140)
+        now += 300
+        assertEquals("T", field.text.toString())
+        assertEquals(ShiftMode.OFF, controller.shiftMode)
+        // Caps lock stays on through the same order
+        tap(shift)
+        tap(shift)
+        assertEquals(ShiftMode.LOCKED, controller.shiftMode)
+        controller.down(102, shift.touch.centerX, shift.touch.centerY, now)
+        controller.down(103, t.touch.centerX, t.touch.centerY, now + 20)
+        controller.up(102, now + 120)
+        controller.up(103, now + 140)
+        now += 300
+        assertEquals("TT", field.text.toString())
+        assertEquals(ShiftMode.LOCKED, controller.shiftMode)
+        // A tap on Shift rolled straight into a letter turns Caps lock off, the letter small (review)
+        controller.down(104, shift.touch.centerX, shift.touch.centerY, now)
+        controller.down(105, t.touch.centerX, t.touch.centerY, now + 30)
+        controller.up(104, now + 50)
+        controller.up(105, now + 90)
+        assertEquals("TTt", field.text.toString())
         assertEquals(ShiftMode.OFF, controller.shiftMode)
     }
 

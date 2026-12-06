@@ -14,7 +14,9 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.View
+import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
@@ -101,8 +103,14 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     private lateinit var controller: KeyboardController
 
-    /** The keys show; false while a physical keyboard is in use and Android doesn't ask for them (the strip stays, SPEC §18). */
+    /** The keys show; false while a physical keyboard is in use and Android doesn't ask for them (the strip stays, SPEC §18), unless the user asked for them. */
     private val keysShown = mutableStateOf(true)
+
+    /** A physical keyboard is in use and Android would hide the keys: the strip offers the keys' tool. */
+    private val physical = mutableStateOf(false)
+
+    /** The keys asked for over a physical keyboard (Alt+K or the strip's tool, owner 6 Dec 2026); until it goes away. */
+    private val keysWanted = mutableStateOf(false)
 
     /** Before the first unlock the app's pages can't open and nothing typed may be kept (SPEC §11); read at the start and followed to the unlock (review: it started as unlocked and changed only with the next field). */
     private val unlocked = mutableStateOf(true)
@@ -151,6 +159,12 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         if (!unlocked.value) {
             ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
             watchingUnlock = true
+            // Unlocked between the first look and the registration: its broadcast is already gone (review, 6 Dec 2026)
+            if (getSystemService(UserManager::class.java).isUserUnlocked) {
+                unlocked.value = true
+                controller.locked = false
+                stopWatchingUnlock()
+            }
         }
         // The keyboard's ground continues under the system's navigation area (SPEC §2.1); Compose pads by its inset
         window.window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
@@ -178,7 +192,14 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             setViewTreeSavedStateRegistryOwner(this@KeyboardService)
             setContent {
                 KeyboardTheme {
-                    KeyboardWindow(controller, unlocked = unlocked.value, keysShown = keysShown.value, onOpenSettings = ::openSettings)
+                    KeyboardWindow(
+                        controller,
+                        unlocked = unlocked.value,
+                        keysShown = keysShown.value,
+                        keysWanted = keysWanted.value.takeIf { physical.value },
+                        onKeys = ::toggleKeys,
+                        onOpenSettings = ::openSettings,
+                    )
                 }
             }
         }
@@ -190,7 +211,15 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         super.onStartInputView(info, restarting)
         // The phone's language is read live: the pairing follows it (SPEC §3.11)
         updateKeyboards()
+        tellAndroid()
         controller.start(Field.of(info.inputType, info.imeOptions), info.initialSelStart, info.initialSelEnd, restarting)
+    }
+
+    /** Android's current subtype brought to the keyboard's language where they differ: a switch made before the service was attached (onCreate) never reached it (review, 6 Dec 2026). */
+    private fun tellAndroid() {
+        val current = getSystemService(InputMethodManager::class.java).currentInputMethodSubtype
+        if (current != null && tagOf(current) == controller.keyboard.tag) return
+        subtypeOf(controller.keyboard.tag)?.let { switchInputMethod(methodId, it) }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -201,6 +230,12 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     override fun onUpdateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int, candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         controller.selectionChanged(newSelStart, newSelEnd)
+    }
+
+    /** The answer to the cursor report asked for on a restart ([Editor.requestSelection]). */
+    override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo) {
+        super.onUpdateCursorAnchorInfo(cursorAnchorInfo)
+        controller.selectionChanged(cursorAnchorInfo.selectionStart, cursorAnchorInfo.selectionEnd)
     }
 
     /** Android's own language switch (its keyboard picker): the keyboard of that language. */
@@ -230,9 +265,61 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     /** The window always shows, for the strip; Android's own answer (no physical keyboard, or its setting to show the on-screen one anyway) decides the keys (SPEC §18). */
     override fun onEvaluateInputViewShown(): Boolean {
-        keysShown.value = super.onEvaluateInputViewShown()
+        val system = super.onEvaluateInputViewShown()
+        // The physical keyboard gone (or Android's own setting on): the user's wish ends with it
+        if (system) keysWanted.value = false
+        physical.value = !system
+        keysShown.value = system || keysWanted.value
         return true
     }
+
+    /** The keys over a physical keyboard, or hidden again (SPEC §18; Alt+K as Gboard's, owner 6 Dec 2026). */
+    private fun toggleKeys() {
+        if (!physical.value) return
+        keysWanted.value = !keysWanted.value
+        if (!keysWanted.value) controller.finish()
+        keysShown.value = keysWanted.value
+    }
+
+    /** Alt+K's down was taken: its K up is taken too, whatever modifiers are down by then. */
+    private var keysShortcutDown = false
+
+    /** Alt+K on the physical keyboard shows or hides the keys; the app never gets it (its up neither). With the window hidden (after Back, or a field focused without a tap) it shows the window with the keys (review). */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        // A repeat is ours only after our own down: K held before Alt came down stays the app's
+        if (isKeysShortcut(keyCode, event) && (event.repeatCount == 0 || keysShortcutDown)) {
+            keysShortcutDown = true
+            if (event.repeatCount == 0) {
+                if (isInputViewShown) {
+                    toggleKeys()
+                } else {
+                    physical.value = true
+                    keysWanted.value = true
+                    keysShown.value = true
+                    requestShowSelf(0)
+                }
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        // The up of the down taken, even with Alt let go first; a K up whose down the app had stays the app's (review)
+        if (keyCode == KeyEvent.KEYCODE_K && keysShortcutDown) {
+            keysShortcutDown = false
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    /**
+     * The left Alt with K, no other modifier, while a physical keyboard hides the keys (Android's answer now: [physical] isn't followed while the window is hidden; review). Not the right Alt: as AltGr it types a character with K on some layouts (Czech ł, Danish ǩ).
+     */
+    private fun isKeysShortcut(keyCode: Int, event: KeyEvent): Boolean =
+        keyCode == KeyEvent.KEYCODE_K && currentInputStarted &&
+            event.hasModifiers(KeyEvent.META_ALT_ON) && event.metaState and KeyEvent.META_ALT_RIGHT_ON == 0 &&
+            !super.onEvaluateInputViewShown()
 
     /** Never the old full-screen editing mode in landscape: the keyboard sits under the app as in portrait (SPEC §10.1). */
     override fun onEvaluateFullscreenMode(): Boolean = false

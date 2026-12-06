@@ -3,10 +3,15 @@ package sh.hnet.keyboard.backup
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import sh.hnet.keyboard.OneHanded
@@ -92,7 +97,8 @@ object Backup {
     /** Checks [text] in order: JSON at all, our format, a version we read, then the content. */
     fun check(text: String): BackupCheck {
         val root = try {
-            json.parseToJsonElement(text).jsonObject
+            // A byte order mark some editors put before UTF-8 isn't JSON (review)
+            json.parseToJsonElement(text.removePrefix("\uFEFF")).jsonObject
         } catch (e: SerializationException) {
             return BackupCheck.NotOurs(e.message ?: "Not JSON")
         } catch (e: IllegalArgumentException) {
@@ -102,8 +108,10 @@ object Backup {
         // Read safely: an object or an array there would throw (review)
         val version = (root["formatVersion"] as? JsonPrimitive)?.intOrNull ?: return BackupCheck.NotOurs("formatVersion absent")
         if (version > BackupFile.FORMAT_VERSION) return BackupCheck.Newer(version)
+        // No format before the first (review)
+        if (version < 1) return BackupCheck.NotOurs("formatVersion: $version")
         return try {
-            BackupCheck.Valid(json.decodeFromJsonElement(BackupFile.serializer(), root))
+            BackupCheck.Valid(json.decodeFromJsonElement(BackupFile.serializer(), usable(root)))
         } catch (e: SerializationException) {
             BackupCheck.NotOurs(e.message ?: "Malformed backup")
         } catch (e: IllegalArgumentException) {
@@ -134,12 +142,14 @@ object Backup {
     )
 
     /**
-     * What [backup] restores over [current]: a section the file doesn't have stays as it is (the family's rule); in a section it has, every setting it holds, the default where it holds none or one this version can't use (an unknown name, a delay out of range); the languages this version ships ([shipped]), in their order, without repeats, the default list when none is left.
+     * What [backup] restores over [current]: a section the file doesn't have stays as it is (the family's rule); in a section it has, every setting it holds, the default where it holds none or one this version can't use (an unknown name, a delay out of range); the languages this version ships ([shipped], each with its layouts), in their order, without repeats, a layout it doesn't ship for the language left to the language's default, the default list when none is left.
      */
-    fun restored(backup: BackupFile, current: Restored, shipped: Set<String>): Restored {
+    fun restored(backup: BackupFile, current: Restored, shipped: Map<String, Set<String>>): Restored {
         val defaults = KeyboardSettings()
         val languages = backup.languages?.let { list ->
-            list.filter { it.tag in shipped }.distinctBy { it.tag }.map { LanguageChoice(it.tag, it.layout, it.together ?: true) }.ifEmpty { defaults.languages }
+            list.filter { it.tag in shipped }.distinctBy { it.tag }.map { language ->
+                LanguageChoice(language.tag, language.layout?.takeIf { it in shipped.getValue(language.tag) }, language.together ?: true)
+            }.ifEmpty { defaults.languages }
         } ?: current.settings.languages
         val s = backup.settings ?: return current.copy(settings = current.settings.copy(languages = languages))
         return Restored(
@@ -162,6 +172,52 @@ object Backup {
             ),
         )
     }
+
+    /**
+     * The file with every value of the wrong type left out of its sections, so it gives its default instead of refusing the whole file (review, 6 Dec 2026): a section that is null is absent (it stays as it is), one that isn't an object or an array is an empty one, a language without a tag is left out. The file's own fields (format, version, app, date) are kept as they are and checked by decoding.
+     */
+    private fun usable(root: JsonObject): JsonObject {
+        val settings = root["settings"]?.takeIf { it != JsonNull }?.let { section ->
+            JsonObject((section as? JsonObject).orEmpty().filter { (key, value) -> SETTING_TYPES[key]?.let { value.isA(it) } ?: true })
+        }
+        val languages = root["languages"]?.takeIf { it != JsonNull }?.let { section ->
+            JsonArray((section as? JsonArray).orEmpty().mapNotNull { entry ->
+                val language = entry as? JsonObject ?: return@mapNotNull null
+                if (language["tag"]?.isA(Type.STRING) != true) return@mapNotNull null
+                JsonObject(language.filter { (key, value) -> LANGUAGE_TYPES[key]?.let { value.isA(it) } ?: true })
+            })
+        }
+        return JsonObject(root - setOf("settings", "languages") + listOfNotNull(settings?.let { "settings" to it }, languages?.let { "languages" to it }))
+    }
+
+    private enum class Type { BOOLEAN, LONG, STRING }
+
+    /** JSON's own types: a quoted "true" or "300" isn't a boolean or a number, as decoding sees it. */
+    private fun JsonElement.isA(type: Type): Boolean {
+        val primitive = this as? JsonPrimitive ?: return false
+        return when (type) {
+            Type.BOOLEAN -> !primitive.isString && primitive.booleanOrNull != null
+            Type.LONG -> !primitive.isString && primitive.longOrNull != null
+            Type.STRING -> primitive.isString
+        }
+    }
+
+    private val SETTING_TYPES = mapOf(
+        "autoCapitals" to Type.BOOLEAN,
+        "doubleSpacePeriod" to Type.BOOLEAN,
+        "numberRow" to Type.BOOLEAN,
+        "longPressHints" to Type.BOOLEAN,
+        "keyPreview" to Type.BOOLEAN,
+        "longPressDelay" to Type.LONG,
+        "vibration" to Type.STRING,
+        "keySound" to Type.BOOLEAN,
+        "height" to Type.STRING,
+        "split" to Type.BOOLEAN,
+        "oneHanded" to Type.BOOLEAN,
+        "oneHandedSide" to Type.STRING,
+    )
+
+    private val LANGUAGE_TYPES = mapOf("tag" to Type.STRING, "layout" to Type.STRING, "together" to Type.BOOLEAN)
 
     private fun JsonObject.string(key: String): String? = try {
         this[key]?.jsonPrimitive?.contentOrNull

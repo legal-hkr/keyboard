@@ -156,7 +156,10 @@ class KeyboardController(
         private set
 
     /** The editing panel's Copy and Cut work (SPEC §14): text is selected, and not in a password, which Android never copies. */
-    val canCopy: Boolean get() = hasSelection && !this.field.password
+    val canCopy: Boolean get() = hasSelection && !hidden
+
+    /** A password the field hides: no copying and no key preview. A visible password (often only a field without suggestions) shows its text, and Android copies it (review, 6 Dec 2026). */
+    private val hidden: Boolean get() = this.field.password && !this.field.visiblePassword
 
     /** One-handed mode and its side (SPEC §10.3); the keyboard stores it. */
     var oneHanded by mutableStateOf(OneHanded())
@@ -221,8 +224,11 @@ class KeyboardController(
     private var anchor = -1
     private var cursor = -1
 
-    /** Arrow keys the trackpad sent whose new cursor the app hasn't reported yet: until it does, characters move by arrow keys too (review: a late report put the cursor back). */
+    /** Arrow keys the trackpad sent whose new cursor the app hasn't reported yet: until it does (or [ARROW_WAIT_MS] passed), the trackpad sends nothing more (review, 6 Dec 2026: a guard asked before each of several arrows saw the cursor's old place, and the last one went past the text's edge, moving the focus away). */
     private var pendingKeys = 0
+
+    /** When the last arrow was sent ([clock]). */
+    private var arrowAt = 0L
 
     /** Measures a popup cell's label as drawn, after an app string it names ("@wait") is put in; set by the keys area. */
     var labelWidth: (String) -> Float = { 0f }
@@ -245,8 +251,10 @@ class KeyboardController(
     /** A field got the keyboard (SPEC §5): its keypad or the letters, Shift as its text asks. The same field restarted by its app keeps the panel, Shift and the gesture (review: Caps lock and the symbols were lost on every restart). */
     fun start(field: Field, selectionStart: Int, selectionEnd: Int, restarting: Boolean = false) {
         if (restarting && field == this.field) {
-            this.selectionStart = selectionStart
-            this.selectionEnd = selectionEnd
+            // A restart by Android itself (a rotation) brings the EditorInfo of the field's first start, its selection as old as that: unknown until the app reports it, where it will (review, 6 Dec 2026)
+            val asked = target.requestSelection()
+            this.selectionStart = if (asked) -1 else selectionStart
+            this.selectionEnd = if (asked) -1 else selectionEnd
             if (!machine.active) updateCapitals()
             return
         }
@@ -362,6 +370,8 @@ class KeyboardController(
     /** One-handed mode as stored (the store's first value, or another keyboard window's change). */
     fun restore(value: OneHanded) {
         if (value == oneHanded) return
+        // The keys move under no finger, as with the settings (review, 6 Dec 2026)
+        if (machine.active) apply(machine.cancel())
         oneHanded = value
         build()
     }
@@ -657,35 +667,68 @@ class KeyboardController(
         updateCapitals()
     }
 
-    /** The trackpad's travel (SPEC §9.2): lines by the field's own arrow keys, characters by setting the selection where the app reports its text, else by arrow keys too. */
+    /**
+     * The trackpad's travel (SPEC §9.2): lines by the field's own arrow keys, only in a field of several lines (in one line Up and Down jump to the ends, and a terminal takes them as its history; review, 6 Dec 2026); characters by setting the selection where the app reports its text, else by arrow keys too.
+     */
     private fun moveCursor(dx: Float, dy: Float, time: Long) {
         val moved = steps?.move(dx, dy, time) ?: return
-        if (moved.isEmpty) return
-        // A tick per character and line moved (SPEC §9.2; review)
-        repeat(abs(moved.characters) + abs(moved.lines)) { feedback.tick() }
+        val lines = if (field.multiLine && !field.raw) moved.lines else 0
+        if (moved.characters == 0 && lines == 0) return
+        // An arrow on its way: the cursor's place is known again with its report; this travel is dropped
+        if (waitingForArrow()) return
         val meta = if (selecting) KeyEvent.META_SHIFT_ON else 0
-        if (moved.lines != 0) arrows(if (moved.lines > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, abs(moved.lines), meta)
-        if (moved.characters != 0) moveCharacters(moved, meta)
+        // A tick per character and line moved (SPEC §9.2; review)
+        if (lines != 0) {
+            repeat(arrows(if (lines > 0) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP, abs(lines), meta, back = lines < 0)) { feedback.tick() }
+        } else {
+            repeat(moveCharacters(moved, meta)) { feedback.tick() }
+        }
     }
 
-    private fun moveCharacters(moved: Steps, meta: Int) {
-        val around = if (field.raw || cursor < 0 || pendingKeys > 0) null else target.around(MOVE_CONTEXT)
+    /** Moves by [moved]'s characters; how many arrows or characters it moved by. */
+    private fun moveCharacters(moved: Steps, meta: Int): Int {
+        val around = if (field.raw || cursor < 0) null else target.around(MOVE_CONTEXT)
         val index = around?.let { cursor - it.offset }
         if (around == null || index == null || index < 0 || index > around.text.length) {
-            // The app doesn't report its text, or arrow keys moved the cursor where it hasn't said yet: its own arrow keys
-            arrows(if (moved.characters > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT, abs(moved.characters), meta)
-            return
+            // The app doesn't report its text, or not where the cursor is: its own arrow keys
+            return arrows(if (moved.characters > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT, abs(moved.characters), meta, back = moved.characters < 0)
         }
         cursor = around.offset + TextRules.moveByGraphemes(around.text, index, moved.characters)
         if (!selecting) anchor = cursor
         target.select(anchor, cursor)
         selectionStart = minOf(anchor, cursor)
         selectionEnd = maxOf(anchor, cursor)
+        return abs(moved.characters)
     }
 
-    private fun arrows(code: Int, count: Int, meta: Int) {
-        repeat(count) { target.key(code, meta) }
-        pendingKeys += count
+    /**
+     * The field's arrow keys; how many were sent. A terminal gets [count] of them (it reports no cursor). A text field gets one at a time, never past the text's edge in its direction (as the editing panel's moves: an arrow the field can't use moves the focus to another field; review, 6 Dec 2026), and the next only after its report, when the edge is known again.
+     */
+    private fun arrows(code: Int, count: Int, meta: Int, back: Boolean): Int {
+        if (field.raw) {
+            repeat(count) { target.key(code, meta) }
+            return count
+        }
+        if (waitingForArrow() || atEdge(back)) return 0
+        target.key(code, meta)
+        pendingKeys = 1
+        arrowAt = clock()
+        return 1
+    }
+
+    /** An arrow sent and not reported yet; one never reported (it didn't move the cursor) is let go after [ARROW_WAIT_MS]. */
+    private fun waitingForArrow(): Boolean {
+        if (field.raw || pendingKeys == 0) return false
+        if (clock() - arrowAt < ARROW_WAIT_MS) return true
+        pendingKeys = 0
+        return false
+    }
+
+    /** The cursor at the text's start ([back]) or end with nothing selected, as far as the app says; a terminal never is. */
+    private fun atEdge(back: Boolean): Boolean {
+        if (field.raw || hasSelection) return false
+        val edge = if (back) target.before(1) else target.after(1)
+        return edge != null && edge.isEmpty()
     }
 
     /** The editing panel's commands (SPEC §14), as the field's own keys and text commands: the moves extend the selection while Select is on. */
@@ -711,10 +754,7 @@ class KeyboardController(
 
     /** A move key, except at the text's edge in its direction with nothing selected: an arrow the field can't use goes on to move the focus to another field (review). Terminals always get it. */
     private fun move(code: Int, meta: Int, back: Boolean) {
-        if (!field.raw && !hasSelection) {
-            val edge = if (back) target.before(1) else target.after(1)
-            if (edge != null && edge.isEmpty()) return
-        }
+        if (atEdge(back)) return
         target.key(code, meta)
     }
 
@@ -816,7 +856,7 @@ class KeyboardController(
 
     private fun previewFor(box: KeyBox): Preview? {
         // Not in passwords (Android's Show passwords setting can't be read without a deprecated API), not for function keys, not on the trackpad (SPEC §3.5)
-        if (!settings.keyPreview || field.password || trackpad || box.key.kind != KeyKind.CHAR) return null
+        if (!settings.keyPreview || hidden || trackpad || box.key.kind != KeyKind.CHAR) return null
         val text = if (box.key.cased) Casing.apply(box.key.text, shift.upper, keyboard.locale) else box.key.text
         return Preview(box, text)
     }
@@ -844,6 +884,9 @@ class KeyboardController(
 
         /** How long Android's answers to a language switch of ours are taken as such. */
         private const val ANSWER_MS = 1000L
+
+        /** How long the trackpad waits for an arrow's report before it takes the arrow as one that didn't move. */
+        private const val ARROW_WAIT_MS = 300L
 
         /** A second space within this types a period (AOSP's timeout). */
         const val DOUBLE_SPACE_MS = 1100L

@@ -46,10 +46,10 @@ class TouchMachineTest {
     }
 
     private val host = Host()
-    private val machine = TouchMachine(host, TouchConfig(longPressMs = 300, slop = 8f, deadZone = 18f, slideThreshold = 27f, cancelBelow = 54f))
+    private val machine = TouchMachine(host, TouchConfig(longPressMs = 300, slop = 8f, deadZone = 18f, slideThreshold = 27f, cancelBelow = 48f))
 
     private fun key(text: String, geometry: KeyGeometry = letters) = geometry.keys.first { it.key.text == text }
-    private fun key(kind: KeyKind) = letters.keys.first { it.key.kind == kind }
+    private fun key(kind: KeyKind, geometry: KeyGeometry = letters) = geometry.keys.first { it.key.kind == kind }
     private fun typed(effects: List<TouchEffect>) = effects.filterIsInstance<Type>().map { it.text }
 
     @Test
@@ -103,6 +103,19 @@ class TouchMachineTest {
         machine.tick(300)
         assertEquals(listOf(PopupSelected(null)), machine.move(1, e.touch.centerX, e.touch.centerY + 140f, 350))
         assertEquals(listOf(PopupClosed, Released(e)), machine.up(1, 400))
+    }
+
+    @Test
+    fun `a thumb low on the key keeps its popup while it slides along (review, 6 Dec 2026)`() {
+        val e = key("e")
+        // The lowest pixel of the key's touch area: a row below the popup, never past its cancel line
+        val y = e.touch.bottom - 1f
+        machine.down(1, e.touch.centerX, y, 0)
+        machine.tick(300)
+        val effects = machine.move(1, e.touch.centerX + 40f, y, 350)
+        val selected = effects.filterIsInstance<PopupSelected>().single()
+        assertTrue(selected.cell != null)
+        assertTrue(typed(machine.up(1, 400)).isNotEmpty())
     }
 
     @Test
@@ -181,6 +194,29 @@ class TouchMachineTest {
     }
 
     @Test
+    fun `Shift let go before its letter types the letter first (review, 6 Dec 2026)`() {
+        val shift = key(KeyKind.SHIFT)
+        val a = key("a")
+        val s = key("s")
+        machine.down(3, s.touch.centerX, s.touch.centerY, 0)
+        machine.down(1, shift.touch.centerX, shift.touch.centerY, 10)
+        machine.down(2, a.touch.centerX, a.touch.centerY, 50)
+        // s was typed by the roll when Shift came down; a, held with Shift, is typed before Shift goes up
+        assertEquals(listOf(Type(a, "a"), Released(a), TouchEffect.ShiftUp(150), Released(shift)), machine.up(1, 150))
+        assertEquals(emptyList<TouchEffect>(), machine.up(2, 200))
+    }
+
+    @Test
+    fun `a letter just down when Shift lifts is a roll out of a tap on Shift`() {
+        val shift = key(KeyKind.SHIFT)
+        val a = key("a")
+        machine.down(1, shift.touch.centerX, shift.touch.centerY, 0)
+        machine.down(2, a.touch.centerX, a.touch.centerY, 30)
+        assertEquals(listOf(TouchEffect.ShiftUp(50), Released(shift)), machine.up(1, 50))
+        assertEquals(listOf("a"), typed(machine.up(2, 90)))
+    }
+
+    @Test
     fun `sliding off the symbols key shows the symbols and types the one released on`() {
         val symbolsKey = key(KeyKind.SYMBOLS)
         machine.down(1, symbolsKey.touch.centerX, symbolsKey.touch.centerY, 0)
@@ -189,6 +225,16 @@ class TouchMachineTest {
         val at = key("@", symbols)
         assertEquals(listOf(Pressed(at)), machine.move(1, at.touch.centerX, at.touch.centerY, 60))
         assertEquals(listOf(Type(at, "@"), Released(at), TouchEffect.SlideEnded), machine.up(1, 90))
+    }
+
+    @Test
+    fun `a tap on the symbols key that moves a little keeps the symbols (review, 6 Dec 2026)`() {
+        val symbolsKey = key(KeyKind.SYMBOLS)
+        machine.down(1, symbolsKey.touch.centerX, symbolsKey.touch.centerY, 0)
+        machine.move(1, symbolsKey.touch.centerX + 10f, symbolsKey.touch.centerY, 30)
+        host.shown = symbols
+        assertEquals(emptyList<TouchEffect>(), machine.move(1, symbolsKey.touch.centerX + 11f, symbolsKey.touch.centerY, 40))
+        assertEquals(listOf(Tap(symbolsKey)), machine.up(1, 60))
     }
 
     @Test

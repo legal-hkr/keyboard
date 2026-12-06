@@ -44,6 +44,9 @@ interface TextTarget {
 
     /** Edits that the app sees as one. */
     fun batch(block: () -> Unit)
+
+    /** Asks the app to report its selection now (the keyboard's `onUpdateCursorAnchorInfo`, offsets only, whatever is selected); false when it won't. */
+    fun requestSelection(): Boolean = false
 }
 
 /** The keyboard's touch feedback (SPEC §9.1, §3.4, §9.2). */
