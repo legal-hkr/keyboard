@@ -66,7 +66,10 @@ class Preferences(context: Context) {
 
     /** Changes the keys' settings at once, from what is stored now. Only a value other than its default is stored, so a later version's new default reaches everyone who didn't choose (review). */
     suspend fun updateSettings(change: (KeyboardSettings) -> KeyboardSettings) = write { prefs ->
-        val next = change(read(prefs))
+        putSettings(prefs, change(read(prefs)))
+    }
+
+    private fun putSettings(prefs: MutablePreferences, next: KeyboardSettings) {
         val defaults = KeyboardSettings()
         prefs.keep(autoCapitalsKey, next.autoCapitals, defaults.autoCapitals)
         prefs.keep(doubleSpaceKey, next.doubleSpacePeriod, defaults.doubleSpacePeriod)
@@ -84,6 +87,17 @@ class Preferences(context: Context) {
     private fun <T> MutablePreferences.keep(key: Stored.Key<T>, value: T, default: T) {
         if (value == default) remove(key) else set(key, value)
     }
+
+    /** A backup's restore (SPEC §16.2): the keys' settings and one-handed mode replaced at once; false when it can't be written. */
+    suspend fun replace(settings: KeyboardSettings, oneHanded: OneHanded): Boolean = write { prefs ->
+        prefs.clear()
+        putSettings(prefs, settings)
+        prefs[oneHandedKey] = oneHanded.on
+        prefs[oneHandedSideKey] = oneHanded.side.name
+    }
+
+    /** Reset: every keyboard setting back to its default, one-handed mode off on the right. */
+    suspend fun reset(): Boolean = write { it.clear() }
 
     private fun read(prefs: Stored): KeyboardSettings {
         val defaults = KeyboardSettings()

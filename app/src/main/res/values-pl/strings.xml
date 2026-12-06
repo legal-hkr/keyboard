@@ -167,4 +167,34 @@
     <string name="label_move_down">Przesuń niżej</string>
     <string name="label_move_to_top">Przenieś na początek</string>
     <string name="label_move_to_bottom">Przenieś na koniec</string>
+
+    <!-- Stage 1j: backup and restore, the wizard's backup step -->
+    <string name="title_backup">Kopia zapasowa</string>
+    <string name="desc_backup_row">Ustawienia w jednym pliku</string>
+    <string name="msg_backup_intro">Kopia obejmuje ustawienia klawiatury, jej języki i tryb jednej ręki.</string>
+    <string name="label_create_backup">Utwórz kopię</string>
+    <string name="label_last_backup">Ostatnia kopia: %s</string>
+    <string name="label_no_backup">Nie utworzono jeszcze kopii</string>
+    <string name="label_saving_backup">Zapisywanie…</string>
+    <string name="label_restore_backup">Przywróć z kopii</string>
+    <string name="desc_restore_backup">Zastępuje ustawienia</string>
+    <string name="msg_backup_not_in">Kopia nie obejmuje języka aplikacji.</string>
+    <string name="title_restore_confirm">Przywrócić tę kopię?</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – kopia z %2$s, wersja %3$s.]]></string>
+    <string name="msg_restore_summary">Obecne ustawienia zostaną zastąpione.</string>
+    <string name="msg_restored">Przywrócono ustawienia</string>
+    <string name="msg_backup_saved"><![CDATA[Zapisano kopię jako <b>%s</b>]]></string>
+    <string name="error_backup_write"><![CDATA[Nie udało się zapisać pliku <b>%s</b>.]]></string>
+    <string name="error_backup_not_ours"><![CDATA[Plik <b>%s</b> nie jest kopią zapasową tej aplikacji.]]></string>
+    <string name="error_backup_newer">Tę kopię utworzyła nowsza wersja aplikacji. Zaktualizuj aplikację, żeby ją przywrócić.</string>
+    <string name="error_backup_unreadable"><![CDATA[Nie udało się odczytać pliku <b>%s</b>.]]></string>
+    <string name="error_restore">Nie udało się przywrócić ustawień.</string>
+    <string name="error_reset">Nie udało się przywrócić ustawień domyślnych.</string>
+    <string name="button_show">Pokaż</string>
+    <string name="label_step">Krok %1$d z %2$d</string>
+    <string name="button_start">Zacznij</string>
+    <string name="title_start_fresh">Zacznij od zera</string>
+    <string name="desc_start_fresh">Ustawienia domyślne.</string>
+    <string name="title_restore_backup">Przywróć z kopii</string>
+    <string name="desc_restore_backup_wizard">Wybierz plik JSON zapisany w Ustawieniach.</string>
 </resources>

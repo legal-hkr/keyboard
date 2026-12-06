@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,6 +24,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.ui.components.ConfirmDestructiveDialog
 import sh.hnet.keyboard.ui.components.DestructiveButton
@@ -86,6 +89,8 @@ fun ResetScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var confirming by rememberSaveable { mutableStateOf(false) }
     val done = stringResource(R.string.msg_defaults_restored)
+    val failed = stringResource(R.string.error_reset)
+    val scope = rememberCoroutineScope()
     SettingsPage(title = stringResource(R.string.title_settings_reset), onBack = onBack) {
         SettingsGroupHeader(stringResource(R.string.title_settings))
         SettingsDescription(stringResource(R.string.desc_settings_reset))
@@ -100,9 +105,13 @@ fun ResetScreen(onBack: () -> Unit) {
             confirmLabel = stringResource(R.string.button_restore),
             onConfirm = {
                 confirming = false
-                Toast.makeText(context, done, Toast.LENGTH_SHORT).show()
-                // Last: a language change recreates the activity
-                if (currentLanguageTag(context).isNotEmpty()) setLanguage(context, "")
+                scope.launch {
+                    // The keyboard's settings, its languages and one-handed mode too; said done only once written (review, as Calculator's)
+                    val written = Preferences(context).reset()
+                    Toast.makeText(context, if (written) done else failed, Toast.LENGTH_SHORT).show()
+                    // Last: a language change recreates the activity
+                    if (currentLanguageTag(context).isNotEmpty()) setLanguage(context, "")
+                }
             },
             onDismiss = { confirming = false },
         )

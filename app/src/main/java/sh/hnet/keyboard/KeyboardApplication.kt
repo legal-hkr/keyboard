@@ -5,6 +5,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import sh.hnet.keyboard.backup.BackupManager
 import sh.hnet.keyboard.layout.LayoutStore
 
 /**
@@ -13,6 +14,9 @@ import sh.hnet.keyboard.layout.LayoutStore
 class KeyboardApplication : Application() {
     /** Work that outlives a screen; lives as long as the process. */
     val appScope = CoroutineScope(SupervisorJob() + CoroutineExceptionHandler { _, e -> Log.e("Keyboard", "Background work failed: ${e.javaClass.simpleName}") })
+
+    /** Backup and restore of the keyboard's settings (SPEC §16.2). */
+    val backup: BackupManager by lazy { BackupManager(this) }
 
     /** The layout files, read once for the keyboard and the Settings pages alike. */
     val layouts: LayoutStore by lazy { LayoutStore { name -> assets.open("layouts/$name").bufferedReader().use { it.readText() } } }

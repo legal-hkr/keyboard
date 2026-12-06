@@ -49,10 +49,10 @@ import sh.hnet.keyboard.ui.components.SettingsNavigationRow
 import sh.hnet.keyboard.ui.components.SettingsPage
 
 /**
- * The Settings root (SPEC §16.2), the app's home: a large flexible top bar, the problem card while the keyboard is turned off or not chosen (handoff review: the family's card in place of the wizard's pages alone, §16.1), then the family's groups – App (Language), Data (Reset), About on its own – and the Try field pinned at the bottom (§2.3). The keyboard's own groups join with their stages.
+ * The Settings root (SPEC §16.2), the app's home: a large flexible top bar, the problem card while the keyboard is turned off or not chosen (handoff review: the family's card in place of the wizard's pages alone, §16.1), then the keyboard's groups, Typing (Languages and layouts, Typing) and Keyboard (Appearance, Vibration and sound), the family's groups, App (Language) and Data (Backup and restore, Reset), About on its own, and the Try field pinned at the bottom (§2.3).
  */
 @Composable
-fun SettingsRootScreen(onOpenLanguages: () -> Unit, onOpenTyping: () -> Unit, onOpenLook: () -> Unit, onOpenFeel: () -> Unit, onOpenLanguage: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
+fun SettingsRootScreen(onOpenLanguages: () -> Unit, onOpenTyping: () -> Unit, onOpenLook: () -> Unit, onOpenFeel: () -> Unit, onOpenLanguage: () -> Unit, onOpenBackup: () -> Unit, onOpenReset: () -> Unit, onOpenAbout: () -> Unit) {
     val context = LocalContext.current
     val status by rememberSetupStatus()
     val version = BuildConfig.VERSION_NAME.removePrefix("v")
@@ -94,6 +94,9 @@ fun SettingsRootScreen(onOpenLanguages: () -> Unit, onOpenTyping: () -> Unit, on
                     }
                 }
                 SettingsGroup(stringResource(R.string.title_settings_group_data)) {
+                    row { shapes ->
+                        SettingsNavigationRow(shapes, R.drawable.ic_settings_backup_restore, stringResource(R.string.title_backup), stringResource(R.string.desc_backup_row), onClick = onOpenBackup)
+                    }
                     row { shapes ->
                         SettingsNavigationRow(shapes, R.drawable.ic_restart_alt, stringResource(R.string.title_settings_reset), stringResource(R.string.desc_settings_reset_row), onClick = onOpenReset)
                     }

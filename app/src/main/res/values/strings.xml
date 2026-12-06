@@ -169,4 +169,34 @@
     <string name="label_move_down">Move down</string>
     <string name="label_move_to_top">Move to top</string>
     <string name="label_move_to_bottom">Move to bottom</string>
+
+    <!-- Stage 1j: backup and restore, the wizard's backup step -->
+    <string name="title_backup">Backup and restore</string>
+    <string name="desc_backup_row">Settings in one file</string>
+    <string name="msg_backup_intro">A backup holds the keyboard’s settings, its languages and one-handed mode.</string>
+    <string name="label_create_backup">Create backup</string>
+    <string name="label_last_backup">Last backup: %s</string>
+    <string name="label_no_backup">No backup yet</string>
+    <string name="label_saving_backup">Saving…</string>
+    <string name="label_restore_backup">Restore from backup</string>
+    <string name="desc_restore_backup">Replaces the settings</string>
+    <string name="msg_backup_not_in">The app’s language is not in the backup.</string>
+    <string name="title_restore_confirm">Restore this backup?</string>
+    <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – made on %2$s with version %3$s.]]></string>
+    <string name="msg_restore_summary">The current settings will be replaced.</string>
+    <string name="msg_restored">Settings restored</string>
+    <string name="msg_backup_saved"><![CDATA[Backup saved as <b>%s</b>]]></string>
+    <string name="error_backup_write"><![CDATA[Keyboard couldn’t write <b>%s</b>.]]></string>
+    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> isn’t a Keyboard backup.]]></string>
+    <string name="error_backup_newer">This backup was made by a newer version of Keyboard. Update the app to restore it.</string>
+    <string name="error_backup_unreadable"><![CDATA[Keyboard couldn’t read <b>%s</b>.]]></string>
+    <string name="error_restore">Keyboard couldn’t restore the settings.</string>
+    <string name="error_reset">Keyboard couldn’t restore the default settings.</string>
+    <string name="button_show">Show</string>
+    <string name="label_step">Step %1$d of %2$d</string>
+    <string name="button_start">Start</string>
+    <string name="title_start_fresh">Start fresh</string>
+    <string name="desc_start_fresh">Default settings.</string>
+    <string name="title_restore_backup">Restore from a backup</string>
+    <string name="desc_restore_backup_wizard">Choose a JSON file saved in Settings.</string>
 </resources>

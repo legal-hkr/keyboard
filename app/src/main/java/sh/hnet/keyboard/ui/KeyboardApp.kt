@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -29,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +52,7 @@ import sh.hnet.keyboard.ui.components.LocalSnackbars
 import sh.hnet.keyboard.ui.settings.AboutScreen
 import sh.hnet.keyboard.ui.settings.AppLicenseScreen
 import sh.hnet.keyboard.ui.settings.AppearanceScreen
+import sh.hnet.keyboard.ui.settings.BackupScreen
 import sh.hnet.keyboard.ui.settings.FeelScreen
 import sh.hnet.keyboard.ui.settings.KeyboardLanguageScreen
 import sh.hnet.keyboard.ui.settings.LanguageScreen
@@ -85,11 +88,18 @@ fun KeyboardApp() {
         }
     }
 
+    val scope = rememberCoroutineScope()
     if (wizard) {
-        WizardScreen(onDone = {
-            KeyboardSetup.markWizardDone(context)
-            wizard = false
-        })
+        Box(Modifier.fillMaxSize()) {
+            WizardScreen(snackbars, scope, onDone = {
+                KeyboardSetup.markWizardDone(context)
+                wizard = false
+            })
+            // The restore's messages over the wizard, as Messages': above its page's button, never over it (the family's decision of 28 Nov 2026: 88 dp)
+            SnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp)) { data ->
+                Snackbar(data, shape = MaterialTheme.shapes.extraLarge, modifier = Modifier.padding(horizontal = 12.dp))
+            }
+        }
         return
     }
 
@@ -100,7 +110,6 @@ fun KeyboardApp() {
     val density = LocalDensity.current
     val shift = with(density) { 30.dp.roundToPx() }
     // The pages' snackbars (Undo after a removal) and the main action rising above a showing one, as Messages' shell
-    val scope = rememberCoroutineScope()
     var snackbarHeight by remember { mutableStateOf(0.dp) }
     val snackbarLift = if (snackbars.currentSnackbarData != null) snackbarHeight else 0.dp
 
@@ -138,6 +147,7 @@ fun KeyboardApp() {
                             onOpenLook = { stack.add(Screen.SettingsLook) },
                             onOpenFeel = { stack.add(Screen.SettingsFeel) },
                             onOpenLanguage = { stack.add(Screen.SettingsLanguage) },
+                            onOpenBackup = { stack.add(Screen.SettingsBackup) },
                             onOpenReset = { stack.add(Screen.SettingsReset) },
                             onOpenAbout = { stack.add(Screen.SettingsAbout) },
                         )
@@ -157,6 +167,7 @@ fun KeyboardApp() {
                     entry<Screen.SettingsLook> { AppearanceScreen(onBack = back) }
                     entry<Screen.SettingsFeel> { FeelScreen(onBack = back) }
                     entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
+                    entry<Screen.SettingsBackup> { BackupScreen(onBack = back) }
                     entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
                     entry<Screen.SettingsWhatsNew> { WhatsNewScreen(onBack = back) }
                     entry<Screen.SettingsLicense> { AppLicenseScreen(onBack = back) }
