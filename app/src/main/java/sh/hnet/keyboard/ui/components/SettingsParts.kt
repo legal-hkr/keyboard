@@ -356,9 +356,9 @@ fun SettingsSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
     supporting: String? = null,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier,
 ) {
     SegmentedListItem(
         checked = checked,

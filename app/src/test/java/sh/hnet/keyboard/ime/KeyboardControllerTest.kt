@@ -805,6 +805,32 @@ class KeyboardControllerTest {
     }
 
     @Test
+    fun `the password manager's offers show while the field is empty (SPEC 6-8, owner 6 Dec 2026)`() {
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        assertFalse(controller.autofillShown)
+        controller.autofill(2)
+        assertTrue(controller.autofillShown)
+        type("a")
+        controller.selectionChanged(field.start, field.end)
+        assertFalse(controller.autofillShown)
+        tap(box(KeyKind.DELETE))
+        controller.selectionChanged(field.start, field.end)
+        assertTrue(controller.autofillShown)
+        // A field with text from the start: the suggestions or tools, not the offers
+        field.text.append("login")
+        field.start = 5
+        field.end = 5
+        start(InputType.TYPE_CLASS_TEXT)
+        assertFalse(controller.autofillShown)
+        // All of it selected: the field still has text (review)
+        field.start = 0
+        controller.selectionChanged(0, 5)
+        assertFalse(controller.autofillShown)
+        controller.autofill(0)
+        assertFalse(controller.autofillShown)
+    }
+
+    @Test
     fun `holding the language key lists the keyboards, the one before preselected`() {
         controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
         start(InputType.TYPE_CLASS_TEXT)

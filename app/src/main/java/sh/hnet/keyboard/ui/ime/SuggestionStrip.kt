@@ -1,5 +1,10 @@
 package sh.hnet.keyboard.ui.ime
 
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -35,6 +41,7 @@ import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.text.htmlEncode
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.ime.KeyboardController
@@ -85,6 +92,68 @@ fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: Float) {
                 Slot(slot, undo = index == 0 && undo != null && slot?.word == undo.original, onPick = controller::pick, onHold = controller::askRemove, modifier = Modifier.weight(1f).height(SLOT_HEIGHT))
             }
         }
+    }
+}
+
+/** One of the password manager's offers: its view (drawn by the manager) and whether the manager pins it (kept in sight, not scrolled away). */
+class AutofillChip(val view: View, val pinned: Boolean)
+
+/**
+ * The password manager's offers (SPEC §6.8, Board 09): the tools button, then its chips 8 dp apart in a row that scrolls sideways, the pinned ones after it, always in sight (review); the manager draws each chip in the keyboard's style. The row is Android's own `HorizontalScrollView`, as `androidx.autofill` shows it: the chips are the manager's surfaces over the window, clipped by the views they're in, which Compose's scrolling isn't (review: they slid over the tools button). They don't fade under a popup, so they hide while one is open or a key's bubble shows (both may rise over the strip).
+ */
+@Composable
+fun AutofillStrip(controller: KeyboardController, chips: List<AutofillChip>, height: Dp, dim: Float) {
+    val hidden = controller.popup != null || controller.preview != null
+    val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TooltipIconToggleButton(
+            R.drawable.ic_grid_view,
+            stringResource(R.string.tooltip_tools),
+            checked = false,
+            onCheckedChange = { controller.toolsShown = true },
+            colors = IconButtonDefaults.iconToggleButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        )
+        AndroidView(
+            factory = { context ->
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    val scrolled = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    addView(HorizontalScrollView(context).apply {
+                        isHorizontalScrollBarEnabled = false
+                        isFillViewport = false
+                        addView(scrolled)
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+                }
+            },
+            update = { row ->
+                val scroll = row.getChildAt(0) as HorizontalScrollView
+                val scrolled = scroll.getChildAt(0) as LinearLayout
+                val (pinned, rest) = chips.partition { it.pinned }
+                fun place(into: LinearLayout, list: List<AutofillChip>, first: Int) {
+                    list.forEachIndexed { index, chip ->
+                        val view = chip.view
+                        val at = first + index
+                        if (into.getChildAt(at) !== view) {
+                            // A view has one parent: one the strip had before (shown again after the tools) leaves it first
+                            (view.parent as? ViewGroup)?.removeView(view)
+                            into.addView(view, at, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = gap })
+                        }
+                        view.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+                    }
+                    while (into.childCount > first + list.size) into.removeViewAt(into.childCount - 1)
+                }
+                place(scrolled, rest, 0)
+                place(row, pinned, 1)
+            },
+            modifier = Modifier.weight(1f).fillMaxHeight().padding(end = 4.dp),
+        )
     }
 }
 

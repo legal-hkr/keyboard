@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The autofill chips' ground (SPEC §6.8): corner 8; its color is set as the tint when the keyboard asks for the chips (the theme's surface-container-high) -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <corners android:radius="8dp" />
+    <solid android:color="#FFFFFFFF" />
+</shape>

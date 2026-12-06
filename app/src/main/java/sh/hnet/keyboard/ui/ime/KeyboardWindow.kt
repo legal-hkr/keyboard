@@ -50,7 +50,7 @@ val PREVIEW_ZONE = 24.dp
  * The keyboard's window (SPEC §2.1), top to bottom: the preview zone, the strip, the keys area and the system's navigation area, the ground (`surface-container`) continuing under it. Sizes are the default height's: a 48 dp strip and rows of 54 dp with 4 dp above and below in portrait, a 40 dp strip and rows at 0.7 of the pitch in landscape (§10.1). With a physical keyboard in use the keys are left out and the strip stays (§18).
  */
 @Composable
-fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown: Boolean, keysWanted: Boolean?, onKeys: () -> Unit, onOpenSettings: () -> Unit) {
+fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown: Boolean, keysWanted: Boolean?, onKeys: () -> Unit, onOpenSettings: () -> Unit, autofill: List<AutofillChip> = emptyList()) {
     val configuration = LocalConfiguration.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Unfolded foldables and tablets (SPEC §10.2)
@@ -73,11 +73,15 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
             val editing = controller.panel == PanelKind.EDITING
             // A field with suggestions: their strip throughout (empty between words), unless the tools button asked for the tools (owner, 6 Dec 2026)
             val suggesting = controller.offersSuggestions
-            if (suggesting && !controller.toolsShown) {
+            // The password manager's offers come first while the field is empty (SPEC §6.8, owner 6 Dec 2026); the tools button shows the tools instead
+            val offers = controller.autofillShown && autofill.isNotEmpty()
+            if (offers && !controller.toolsShown) {
+                AutofillStrip(controller, autofill, strip, popupDim(controller))
+            } else if (suggesting && !controller.toolsShown) {
                 SuggestionStrip(controller, strip, popupDim(controller))
             } else Strip(
                 height = strip,
-                tools = suggesting.takeIf { it },
+                tools = (suggesting || offers).takeIf { it },
                 onTools = { controller.toolsShown = false },
                 editing = editing,
                 oneHanded = controller.oneHanded.on.takeIf { !large },

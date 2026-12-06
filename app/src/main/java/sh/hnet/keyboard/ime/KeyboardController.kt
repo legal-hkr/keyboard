@@ -3,6 +3,7 @@ package sh.hnet.keyboard.ime
 import android.R as AndroidR
 import android.view.KeyEvent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -267,6 +268,36 @@ class KeyboardController(
     /** The strip shows its tools in place of the suggestions (its tools button, SPEC §6.1); the next letter puts the suggestions back (owner, 6 Dec 2026). */
     var toolsShown by mutableStateOf(false)
 
+    /** How many offers the password manager made for this field (SPEC §6.8); the service holds their views. */
+    var autofillCount by mutableIntStateOf(0)
+        private set
+
+    /** The field has no text: the offers show only then (owner, 6 Dec 2026, as Gboard: the first letter brings the suggestions, deleting everything the offers again). */
+    private var fieldEmpty by mutableStateOf(true)
+
+    /** The password manager's offers instead of the suggestions: some came, the field is empty, nothing is asked on the strip. */
+    val autofillShown: Boolean get() = autofillCount > 0 && fieldEmpty && composing.isEmpty() && removing == null
+
+    /** The password manager's offers for this field arrived, or went (0). */
+    fun autofill(count: Int) {
+        autofillCount = count
+        if (count > 0) checkEmpty(selectionStart, selectionEnd)
+    }
+
+    /**
+     * Whether the field has text, only while there are offers. Known without asking the app where it can be (a word composing, the cursor past the start, a selection; review: two calls to the app at every letter otherwise); the app is asked only with the cursor at the start. An answer the app doesn't give leaves the last value (review: the offers flashed over the text).
+     */
+    private fun checkEmpty(start: Int, end: Int) {
+        if (autofillCount == 0) return
+        if (composing.isNotEmpty() || start > 0 || start != end) {
+            fieldEmpty = false
+            return
+        }
+        val before = target.before(1) ?: return
+        val after = target.after(1) ?: return
+        fieldEmpty = before.isEmpty() && after.isEmpty()
+    }
+
     /** The field takes suggestions and the keyboard has a dictionary: the strip is the suggestions' (its tools behind the tools button, even with nothing to suggest: no switching after every word; owner, 6 Dec 2026), else the tools row. */
     val offersSuggestions: Boolean get() = composesWords && settings.suggestions
 
@@ -343,6 +374,9 @@ class KeyboardController(
         undo = null
         autoSpace = false
         toolsShown = false
+        // Empty until the app says otherwise (a field that doesn't answer at its start)
+        fieldEmpty = true
+        checkEmpty(selectionStart, selectionEnd)
         if (restarting && field == this.field) {
             // A restart by Android itself (a rotation) brings the EditorInfo of the field's first start, its selection as old as that: unknown until the app reports it, where it will (review, 6 Dec 2026)
             val asked = target.requestSelection()
@@ -378,6 +412,8 @@ class KeyboardController(
 
     /** The app reports the selection. The keyboard's own edits were already followed (their report changes nothing); anything else moved the cursor. */
     fun selectionChanged(start: Int, end: Int) {
+        // Every report, the keyboard's own edits' too: a letter typed or the last one deleted changes what the strip shows
+        checkEmpty(start, end)
         if (trackpad) {
             // Only the arrow keys' results matter; the trackpad's own selections are known already, and their late reports would put the cursor back
             if (pendingKeys > 0) {

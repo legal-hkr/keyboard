@@ -1,5 +1,6 @@
 package sh.hnet.keyboard.ime
 
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -7,8 +8,11 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.content.res.Resources
+import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -17,15 +21,30 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.util.Log
+import android.util.Size
+import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.CursorAnchorInfo
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InlineSuggestionsRequest
+import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
+import android.widget.ImageView
+import android.widget.inline.InlinePresentationSpec
+import androidx.autofill.inline.UiVersions
+import androidx.autofill.inline.common.ImageViewStyle
+import androidx.autofill.inline.common.TextViewStyle
+import androidx.autofill.inline.common.ViewStyle
+import androidx.autofill.inline.v1.InlineSuggestionUi
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -49,6 +68,7 @@ import kotlinx.coroutines.runBlocking
 import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.MainActivity
 import sh.hnet.keyboard.Preferences
+import sh.hnet.keyboard.R
 import sh.hnet.keyboard.input.Field
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.KeyKind
@@ -57,6 +77,7 @@ import sh.hnet.keyboard.suggest.Proximity
 import sh.hnet.keyboard.suggest.Source
 import sh.hnet.keyboard.suggest.Suggester
 import sh.hnet.keyboard.suggest.Suggestions
+import sh.hnet.keyboard.ui.ime.AutofillChip
 import sh.hnet.keyboard.ui.ime.KeyboardWindow
 import sh.hnet.keyboard.ui.ime.PREVIEW_ZONE
 import sh.hnet.keyboard.ui.theme.KeyboardTheme
@@ -255,6 +276,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
                         unlocked = unlocked.value,
                         keysShown = keysShown.value,
                         keysWanted = keysWanted.value.takeIf { physical.value },
+                        autofill = autofillViews.value,
                         onKeys = ::toggleKeys,
                         onOpenSettings = ::openSettings,
                     )
@@ -292,6 +314,75 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         if (current != null && tagOf(current) == controller.keyboard.tag) return
         subtypeOf(controller.keyboard.tag)?.let { switchInputMethod(methodId, it) }
     }
+
+    /** The password manager's chips for the current field (SPEC §6.8), drawn by the manager; empty when it offers nothing. */
+    private val autofillViews = mutableStateOf<List<AutofillChip>>(emptyList())
+
+    /** Counts the responses: a slow one's chips never replace a later one's (or arrive after its field ended). */
+    private var autofillResponse = 0
+
+    /**
+     * Asks Android for the password manager's offers in the strip (SPEC §6.8): up to 6, each 48 to 280 dp wide and 32 to 36 tall, styled as the keyboard's surfaces (`androidx.autofill`'s style: the chip on `surfaceContainerHigh` with corner 8, the title `onSurface` 14 sp, the subtitle `onSurfaceVariant` 12 sp, icons 18 dp). The colors are the theme's when the field starts. Nothing where the manager's UI isn't the version this style is for.
+     */
+    override fun onCreateInlineSuggestionsRequest(uiExtras: Bundle): InlineSuggestionsRequest? {
+        if (UiVersions.INLINE_UI_VERSION_1 !in UiVersions.getVersions(uiExtras)) return null
+        val styles = UiVersions.newStylesBuilder().addStyle(autofillStyle()).build()
+        val spec = InlinePresentationSpec.Builder(Size(px(48f), px(32f)), Size(px(280f), px(36f))).setStyle(styles).build()
+        return InlineSuggestionsRequest.Builder(listOf(spec)).setMaxSuggestionCount(MAX_AUTOFILL).build()
+    }
+
+    /** The offers arrived: each drawn by the manager into its view, then shown together in their order. */
+    override fun onInlineSuggestionsResponse(response: InlineSuggestionsResponse): Boolean {
+        val offers = response.inlineSuggestions
+        val number = ++autofillResponse
+        if (offers.isEmpty()) {
+            showAutofill(emptyList())
+            return true
+        }
+        val views = arrayOfNulls<AutofillChip>(offers.size)
+        var left = offers.size
+        offers.forEachIndexed { index, offer ->
+            offer.inflate(this, Size(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), mainExecutor) { view ->
+                views[index] = view?.let { AutofillChip(it, offer.info.isPinned) }
+                if (--left == 0 && number == autofillResponse) showAutofill(views.filterNotNull())
+            }
+        }
+        return true
+    }
+
+    private fun showAutofill(views: List<AutofillChip>) {
+        autofillViews.value = views
+        controller.autofill(views.size)
+    }
+
+    /** The field ended: its offers go with it (the next field's come in their own response). */
+    override fun onFinishInput() {
+        autofillResponse++
+        showAutofill(emptyList())
+        super.onFinishInput()
+    }
+
+    // Lint's known false alarm: the style builders' public setters (background, padding, margins) are declared in their restricted base class
+    @SuppressLint("RestrictedApi")
+    private fun autofillStyle(): UiVersions.Style {
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        // The keyboard's own colors (its theme is the phone's dynamic one), resolved now: the style takes values, not roles
+        val colors = if (night) dynamicDarkColorScheme(this) else dynamicLightColorScheme(this)
+        val ground = Icon.createWithResource(this, R.drawable.autofill_chip).setTint(colors.surfaceContainerHigh.toArgb())
+        val icon = ImageViewStyle.Builder().setMaxWidth(px(18f)).setMaxHeight(px(18f)).setScaleType(ImageView.ScaleType.FIT_CENTER).setLayoutMargin(0, 0, px(6f), 0).build()
+        fun text(color: Int, size: Float) = TextViewStyle.Builder().setTextColor(color).setTextSize(TypedValue.COMPLEX_UNIT_SP, size).setTypeface("sans-serif-medium", Typeface.NORMAL).setLayoutMargin(0, 0, px(6f), 0).build()
+        return InlineSuggestionUi.newStyleBuilder()
+            .setChipStyle(ViewStyle.Builder().setBackground(ground).setPadding(px(12f), 0, px(6f), 0).build())
+            .setTitleStyle(text(colors.onSurface.toArgb(), 14f))
+            .setSubtitleStyle(text(colors.onSurfaceVariant.toArgb(), 12f))
+            .setStartIconStyle(icon)
+            .setEndIconStyle(icon)
+            .setSingleIconChipStyle(ViewStyle.Builder().setBackground(ground).setPadding(px(9f), 0, px(9f), 0).build())
+            .setSingleIconChipIconStyle(ImageViewStyle.Builder().setMaxWidth(px(18f)).setMaxHeight(px(18f)).setScaleType(ImageView.ScaleType.FIT_CENTER).build())
+            .build()
+    }
+
+    private fun px(dp: Float): Int = (dp * resources.displayMetrics.density).roundToInt()
 
     override fun onFinishInputView(finishingInput: Boolean) {
         controller.finish()
@@ -411,6 +502,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // Only while the keys are on screen: keys reach the keyboard with its window hidden too (a field focused without a tap after a restart, Back), and typing there cleared the wish unseen (owner's report, 6 Dec 2026)
         // Android's answer now: [physical] isn't followed while the window is hidden (review)
         if (keysWanted.value && isInputViewShown && keysShown.value && typedOnPhysical(event) && !super.onEvaluateInputViewShown()) wantKeys(false)
+        // As a letter on the keys: the strip goes back from the tools to what the field shows (review)
+        if (typedOnPhysical(event)) controller.toolsShown = false
         return super.onKeyDown(keyCode, event)
     }
 
@@ -473,6 +566,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     private companion object {
         const val TAG = "Keyboard"
+
+        /** At most this many offers (SPEC §6.8). */
+        const val MAX_AUTOFILL = 6
 
         /** Keys that type though they print nothing (KeyEvent.isPrintingKey leaves out space). */
         val TYPING_KEYS = setOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL)
