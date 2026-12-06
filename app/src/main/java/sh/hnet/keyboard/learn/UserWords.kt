@@ -70,10 +70,25 @@ class UserWords {
         trim()
     }
 
-    /** [word] put back as it was (the page's Undo after a removal). */
+    /**
+     * [old] corrected by hand to [word] in [language] (the Learned words page; owner, 6 Dec 2026): its uses, learning and "Added manually" stay; a word already there in that form is joined with it (the most uses, either's mark).
+     */
+    @Synchronized
+    fun edit(old: UserWord, word: String, language: String, now: Long) {
+        words.remove(key(old.word, old.language))
+        val key = key(word, language)
+        val known = words[key]
+        words[key] = UserWord(word, language, maxOf(old.uses, known?.uses ?: 0, USES_TO_LEARN), true, now, manual = old.manual || known?.manual == true)
+        changed()
+        trim()
+    }
+
+    /** [word] put back as it was (the page's Undo after a removal), unless a word took its place meanwhile (an edit into it; review). */
     @Synchronized
     fun restore(word: UserWord) {
-        words[key(word.word, word.language)] = word
+        val key = key(word.word, word.language)
+        if (key in words) return
+        words[key] = word
         changed()
     }
 

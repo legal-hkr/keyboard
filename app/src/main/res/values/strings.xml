@@ -182,6 +182,8 @@
     <string name="msg_word_removed"><![CDATA[<b>%s</b> removed]]></string>
     <string name="button_add_word">Add word</string>
     <string name="title_add_word">Add a word</string>
+    <string name="title_edit_word">Edit a word</string>
+    <string name="button_save">Save</string>
     <string name="hint_word">Word</string>
     <string name="error_one_word">Enter one word without spaces</string>
     <string name="button_forget_learned">Forget all learned words</string>

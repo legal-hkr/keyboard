@@ -180,6 +180,8 @@
     <string name="msg_word_removed"><![CDATA[Usunięto <b>%s</b>]]></string>
     <string name="button_add_word">Dodaj słowo</string>
     <string name="title_add_word">Dodaj słowo</string>
+    <string name="title_edit_word">Edycja słowa</string>
+    <string name="button_save">Zapisz</string>
     <string name="hint_word">Słowo</string>
     <string name="error_one_word">Wpisz jedno słowo bez spacji</string>
     <string name="button_forget_learned">Zapomnij nauczone słowa</string>

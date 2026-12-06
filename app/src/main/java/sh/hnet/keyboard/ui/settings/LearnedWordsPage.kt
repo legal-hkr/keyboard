@@ -55,7 +55,9 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.text.htmlEncode
@@ -109,7 +111,8 @@ fun LearnedWordsScreen(onBack: () -> Unit) {
     val scope = LocalMessageScope.current
     // Every change of the words (the page's or the keyboard's) moves it, so the list is read again
     val changes by app.learnedChanges.collectAsStateWithLifecycle()
-    var read by remember { mutableStateOf<Pair<Boolean, Boolean>?>(null) }
+    // Already read in this process: there from the first frame, so a word being edited is found after a rotation (review)
+    var read by remember { mutableStateOf(app.learnedRead) }
     LaunchedEffect(Unit) { app.readLearned { read = it } }
     val field = rememberTextFieldState()
     val query = Folding.fold(field.text.toString().trim())
@@ -124,6 +127,9 @@ fun LearnedWordsScreen(onBack: () -> Unit) {
     val groups = remember(words) { words.groupBy { it.word.take(1).uppercase(Locale.forLanguageTag("pl")) } }
     var adding by rememberSaveable { mutableStateOf(false) }
     var forgetting by rememberSaveable { mutableStateOf(false) }
+    // The word being edited, as "language word" (saveable); gone with the word (the keyboard removed it meanwhile)
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val edited = editing?.let { key -> learned.firstOrNull { "${it.first.language} ${it.first.word}" == key }?.first }
     val removedText = stringResource(R.string.msg_word_removed)
     val undoLabel = stringResource(R.string.button_undo)
     val manual = stringResource(R.string.label_added_manually)
@@ -191,7 +197,8 @@ fun LearnedWordsScreen(onBack: () -> Unit) {
                         Box(Modifier.animateItem().padding(bottom = if (position < group.lastIndex) SETTINGS_ROW_GAP else 0.dp)) {
                             SwipeToRemove(shape, onRemove = { remove(word) }) {
                                 SegmentedListItem(
-                                    onClick = {},
+                                    // Not while the pairs' file couldn't be read: their old spelling would come back with it (review)
+                                    onClick = { if (read?.second == true) editing = "${word.language} ${word.word}" },
                                     shapes = groupShapes(position, group.size),
                                     colors = settingsRowColors(),
                                     supportingContent = supporting?.let { { Text(it) } },
@@ -219,17 +226,44 @@ fun LearnedWordsScreen(onBack: () -> Unit) {
     }
 
     if (adding) {
-        AddWordDialog(
+        WordDialog(
+            title = stringResource(R.string.title_add_word),
+            confirmLabel = stringResource(R.string.button_add),
+            word = "",
+            language = languages.first(),
             languages = languages,
             name = { store.name(it) },
             onDismiss = { adding = false },
-            onAdd = { word, language ->
+            onConfirm = { word, language ->
                 adding = false
                 app.userWords.add(word, language, System.currentTimeMillis())
                 changed()
             },
         )
     }
+    if (edited != null) {
+        WordDialog(
+            title = stringResource(R.string.title_edit_word),
+            confirmLabel = stringResource(R.string.button_save),
+            word = edited.word,
+            language = edited.language,
+            // A language no longer on the list stays choosable for its own words
+            languages = if (edited.language in languages) languages else languages + edited.language,
+            name = { store.name(it) },
+            onDismiss = { editing = null },
+            onConfirm = { word, language ->
+                editing = null
+                if (word != edited.word || language != edited.language) {
+                    // Its pairs follow its spelling (owner, 6 Dec 2026: the word corrected, not a new one), in their own language
+                    app.userWords.edit(edited, word, language, System.currentTimeMillis())
+                    app.userPairs.rename(edited.word, word, edited.language)
+                    changed()
+                }
+            },
+        )
+    }
+    // A word removed meanwhile (by the keyboard, or Forget all) has nothing left to edit
+    LaunchedEffect(edited == null, read) { if (edited == null && read?.first == true) editing = null }
     if (forgetting) {
         ConfirmDestructiveDialog(
             icon = R.drawable.ic_delete,
@@ -249,29 +283,30 @@ fun LearnedWordsScreen(onBack: () -> Unit) {
 }
 
 /**
- * Add a word (SPEC §16.2): the family's name dialog (Gallery's), one word without spaces, and its language as connected buttons where the user has more than one (owner, 6 Dec 2026), the list's first preselected.
+ * Add a word (SPEC §16.2) or edit one (a tap on it; owner, 6 Dec 2026): the family's name dialog (Gallery's, the word selected), one word without spaces, and its language as connected buttons where there's more than one (owner, 6 Dec 2026), the list's first preselected for a new word.
  */
 @Composable
-private fun AddWordDialog(languages: List<String>, name: (String) -> String, onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
-    var language by rememberSaveable { mutableStateOf(languages.first()) }
+private fun WordDialog(title: String, confirmLabel: String, word: String, language: String, languages: List<String>, name: (String) -> String, onDismiss: () -> Unit, onConfirm: (String, String) -> Unit) {
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(word, TextRange(0, word.length))) }
+    val text = field.text
+    var chosen by rememberSaveable { mutableStateOf(language) }
     var problem by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val submit = {
         val word = text.trim()
         problem = word.isEmpty() || word.any { it.isWhitespace() }
-        if (!problem) onAdd(word, language)
+        if (!problem) onConfirm(word, chosen)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.title_add_word)) },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 OutlinedTextField(
-                    value = text,
+                    value = field,
                     onValueChange = {
-                        text = it
+                        field = it
                         problem = false
                     },
                     label = { Text(stringResource(R.string.hint_word)) },
@@ -286,8 +321,8 @@ private fun AddWordDialog(languages: List<String>, name: (String) -> String, onD
                     Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
                         languages.forEachIndexed { index, tag ->
                             ToggleButton(
-                                checked = language == tag,
-                                onCheckedChange = { if (it) language = tag },
+                                checked = chosen == tag,
+                                onCheckedChange = { if (it) chosen = tag },
                                 shapes = when (index) {
                                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                                     languages.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -304,6 +339,6 @@ private fun AddWordDialog(languages: List<String>, name: (String) -> String, onD
             }
         },
         dismissButton = { DialogDismissButton(onClick = onDismiss) { Text(stringResource(R.string.button_cancel)) } },
-        confirmButton = { DialogConfirmButton(onClick = submit, enabled = text.isNotBlank()) { Text(stringResource(R.string.button_add)) } },
+        confirmButton = { DialogConfirmButton(onClick = submit, enabled = text.isNotBlank()) { Text(confirmLabel) } },
     )
 }

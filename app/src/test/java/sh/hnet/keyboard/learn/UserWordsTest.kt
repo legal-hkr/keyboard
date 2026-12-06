@@ -64,6 +64,37 @@ class UserWordsTest {
     }
 
     @Test
+    fun `an edited word keeps its uses and mark, and its pairs follow it`() {
+        val words = UserWords()
+        repeat(5) { words.use("zolwik", "pl", it.toLong()) }
+        words.add("Kasia", "pl", 6)
+        words.edit(words.learned("pl").first { it.word == "zolwik" }, "żółwik", "en", 7)
+        val edited = words.learned("en").single()
+        assertEquals("żółwik", edited.word)
+        assertEquals(5, edited.uses)
+        assertFalse(edited.manual)
+        // Into a word already there: joined, the mark kept
+        words.use("kasia", "en", 8)
+        words.edit(words.learned("pl").single(), "Kasia", "en", 9)
+        val joined = words.learned("en").first { it.word == "Kasia" }
+        assertTrue(joined.manual)
+        assertEquals(1, words.all().count { it.word.lowercase() == "kasia" })
+        val pairs = UserPairs()
+        repeat(2) { pairs.record("mój", "zolwik", "pl", it.toLong()) }
+        repeat(2) { pairs.record("zolwik", "śpi", "pl", it.toLong()) }
+        pairs.rename("zolwik", "żółwik", "pl")
+        assertEquals(listOf("żółwik"), pairs.next("mój", listOf("pl"), 3))
+        assertEquals(listOf("śpi"), pairs.next("Żółwik", listOf("pl"), 3))
+        assertTrue(pairs.next("zolwik", listOf("pl"), 3).isEmpty())
+        // Undo doesn't overwrite a word edited into the removed one's place
+        val kasia = words.learned("en").first { it.word == "Kasia" }
+        words.remove("Kasia", "en")
+        words.add("Kasia", "en", 10)
+        words.restore(kasia)
+        assertEquals(10, words.learned("en").first { it.word == "Kasia" }.lastUsed)
+    }
+
+    @Test
     fun `words seen once are kept within a limit, the least recently used going first`() {
         val words = UserWords()
         repeat(UserWords.MAX_SEEN + 10) { words.use("w$it", "pl", it.toLong()) }

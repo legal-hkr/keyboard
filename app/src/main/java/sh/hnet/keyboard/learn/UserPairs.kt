@@ -74,6 +74,28 @@ class UserPairs {
         if (gone.isNotEmpty()) changes++
     }
 
+    /**
+     * [old] corrected to [word] in every pair of [language] it's in (the word edited on the Learned words page); the pairs keep their language (review: the other word of a pair is that language's) and their places by recency; a pair already there in the new form adds its count.
+     */
+    @Synchronized
+    fun rename(old: String, word: String, language: String) {
+        val lower = old.lowercase()
+        if (pairs.keys.none { it.language == language && (it.first == lower || it.second == lower) }) return
+        val renamed = LinkedHashMap<Key, UserPair>()
+        for ((key, pair) in pairs) {
+            val moves = key.language == language && (key.first == lower || key.second == lower)
+            val next = if (!moves) pair else pair.copy(first = if (key.first == lower) word else pair.first, second = if (key.second == lower) word else pair.second)
+            val newKey = if (!moves) key else key(next.first, next.second, language)
+            val known = renamed[newKey]
+            renamed[newKey] = if (known == null) next else next.copy(count = known.count + next.count, lastUsed = maxOf(known.lastUsed, next.lastUsed))
+        }
+        // Built again in the same order (the eldest first), so nothing jumps ahead in the trimming
+        pairs.clear()
+        byFirst.clear()
+        for ((key, pair) in renamed) put(key, pair)
+        changes++
+    }
+
     /** Every pair forgotten (with the learned words). */
     @Synchronized
     fun clear() {
