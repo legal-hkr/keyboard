@@ -71,8 +71,14 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))),
         ) {
             val editing = controller.panel == PanelKind.EDITING
-            Strip(
+            // A field with suggestions: their strip throughout (empty between words), unless the tools button asked for the tools (owner, 6 Dec 2026)
+            val suggesting = controller.offersSuggestions
+            if (suggesting && !controller.toolsShown) {
+                SuggestionStrip(controller, strip, popupDim(controller))
+            } else Strip(
                 height = strip,
+                tools = suggesting.takeIf { it },
+                onTools = { controller.toolsShown = false },
                 editing = editing,
                 oneHanded = controller.oneHanded.on.takeIf { !large },
                 unlocked = unlocked,
@@ -134,7 +140,7 @@ fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Me
  * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: Float, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: Float, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toggleColors = IconButtonDefaults.iconToggleButtonColors(
         contentColor = scheme.onSurfaceVariant,
@@ -147,6 +153,16 @@ private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: B
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The tools shown in place of the suggestions: the tools button, checked, goes back to them (SPEC §6.1)
+        if (tools != null) {
+            TooltipIconToggleButton(
+                R.drawable.ic_grid_view,
+                stringResource(R.string.tooltip_tools),
+                checked = true,
+                onCheckedChange = { onTools() },
+                colors = toggleColors,
+            )
+        }
         // Only over a physical keyboard: its keys on screen too (Alt+K)
         if (keysWanted != null) {
             TooltipIconToggleButton(

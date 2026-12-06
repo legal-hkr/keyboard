@@ -11,6 +11,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sh.hnet.keyboard.suggest.SuggestFixtures
+import sh.hnet.keyboard.suggest.Suggestion
+import sh.hnet.keyboard.suggest.Suggestions
 import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Side
 import sh.hnet.keyboard.input.Field
@@ -45,13 +48,50 @@ private class FakeField(text: String = "") : TextTarget {
     override fun around(length: Int): Around? {
         if (!reportsText) return null
         val from = maxOf(0, start - length)
-        return Around(text.substring(from, minOf(text.length, end + length)), from)
+        return Around(text.substring(from, minOf(text.length, end + length)), from, start - from)
     }
 
+    /** The composing word's place in [text], -1 while there is none. */
+    var composingStart = -1
+    var composingEnd = -1
+
     override fun commit(text: String) {
+        // In place of the composing word where there is one, as Android's commitText
+        if (composingStart >= 0) {
+            start = composingStart
+            end = composingEnd
+            composingStart = -1
+            composingEnd = -1
+        }
         this.text.replace(start, end, text)
         start += text.length
         end = start
+    }
+
+    override fun compose(text: String) {
+        if (composingStart >= 0) {
+            start = composingStart
+            end = composingEnd
+        }
+        this.text.replace(start, end, text)
+        composingStart = start
+        composingEnd = start + text.length
+        start = composingEnd
+        end = start
+        if (text.isEmpty()) {
+            composingStart = -1
+            composingEnd = -1
+        }
+    }
+
+    override fun finishComposing() {
+        composingStart = -1
+        composingEnd = -1
+    }
+
+    override fun composeRegion(start: Int, end: Int) {
+        composingStart = start
+        composingEnd = end
     }
 
     override fun deleteBefore(length: Int) {
@@ -525,6 +565,8 @@ class KeyboardControllerTest {
         field.commit("word ")
         start(InputType.TYPE_CLASS_TEXT)
         type("hi ")
+        // A tap elsewhere a moment later (the app's late reports of typing come within a second)
+        now += 2000
         field.select(5, 5)
         controller.selectionChanged(5, 5)
         tap(box(KeyKind.SPACE))
@@ -866,6 +908,275 @@ class KeyboardControllerTest {
         assertEquals(listOf(240f, 256f, 272f, 288f, 304f), KeyHeight.entries.map { keysHeight(controller, pitch(it, short = false)).value + 48f })
         // A phone in landscape: 0.7 of the pitch (SPEC 10-1)
         assertEquals(37.8f, pitch(KeyHeight.MEDIUM, short = true).value, 0.001f)
+    }
+
+    // Suggestions (stage 2c)
+
+    private fun suggesting(inputType: Int = InputType.TYPE_CLASS_TEXT) {
+        controller.suggesterFor = { SuggestFixtures.polishAlone }
+        start(inputType)
+    }
+
+    @Test
+    fun `the word being typed is composing text, with its suggestions`() {
+        suggesting()
+        type("kot")
+        assertEquals("kot", field.text.toString())
+        assertEquals(0, field.composingStart)
+        assertEquals("kot", controller.suggestions.typed)
+        assertEquals(Suggestion("kot", Suggestion.Kind.TYPED), controller.suggestions.middle)
+        // Delete shortens it, the suggestions follow
+        tap(box(KeyKind.DELETE))
+        assertEquals("ko", field.text.toString())
+        assertEquals("ko", controller.suggestions.typed)
+        tap(box(KeyKind.DELETE))
+        tap(box(KeyKind.DELETE))
+        assertEquals("", field.text.toString())
+        assertEquals(Suggestions.NONE, controller.suggestions)
+        assertEquals(-1, field.composingStart)
+    }
+
+    @Test
+    fun `space puts the correction in, Delete right after brings the typed word back for good (SPEC 6-3)`() {
+        suggesting()
+        type("zolw ")
+        assertEquals("żółw ", field.text.toString())
+        assertEquals(Undo("zolw", "żółw", " "), controller.undo)
+        assertEquals(-1, field.composingStart)
+        tap(box(KeyKind.DELETE))
+        assertEquals("zolw ", field.text.toString())
+        assertNull(controller.undo)
+        // Not corrected again in this field
+        type("zolw ")
+        assertEquals("zolw zolw ", field.text.toString())
+    }
+
+    @Test
+    fun `punctuation ends the word and corrects it too, the undo offer keeps the punctuation`() {
+        suggesting()
+        type("sie")
+        tap(box("."))
+        assertEquals("się.", field.text.toString())
+        assertEquals(Undo("sie", "się", "."), controller.undo)
+        // The next character typed ends the offer
+        tap(box(KeyKind.SPACE))
+        assertNull(controller.undo)
+    }
+
+    @Test
+    fun `a picked suggestion comes with a space, and punctuation goes before it (SPEC 6-2)`() {
+        suggesting()
+        type("dzi")
+        controller.pick(Suggestion("dzień", Suggestion.Kind.ALTERNATIVE))
+        assertEquals("dzień ", field.text.toString())
+        tap(box("."))
+        assertEquals("dzień. ", field.text.toString())
+        // The typed word picked from the left slot is kept, and not corrected afterwards here
+        type("zolw")
+        controller.pick(Suggestion("zolw", Suggestion.Kind.TYPED))
+        type("zolw ")
+        assertEquals("dzień. zolw zolw ", field.text.toString())
+    }
+
+    @Test
+    fun `the undo slot puts the typed word back`() {
+        suggesting()
+        type("zolw ")
+        controller.pick(Suggestion("zolw", Suggestion.Kind.TYPED))
+        assertEquals("zolw ", field.text.toString())
+    }
+
+    @Test
+    fun `the cursor moved elsewhere leaves the word as typed`() {
+        suggesting()
+        type("zolw")
+        now += 2000
+        controller.selectionChanged(0, 0)
+        assertEquals(-1, field.composingStart)
+        assertEquals(Suggestions.NONE, controller.suggestions)
+        assertEquals("zolw", field.text.toString())
+    }
+
+    @Test
+    fun `no composing in a password, no correction in an address`() {
+        suggesting(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        type("zolw ")
+        assertEquals("zolw ", field.text.toString())
+        assertEquals(Suggestions.NONE, controller.suggestions)
+        suggesting(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        type("zolw")
+        // Suggested, never put in
+        assertEquals("zolw", controller.suggestions.typed)
+        assertNull(controller.suggestions.correction)
+        tap(box(KeyKind.SPACE))
+        assertEquals("zolw zolw ", field.text.toString())
+    }
+
+    @Test
+    fun `the app's late reports of the keyboard's own edits move no cursor (review)`() {
+        suggesting()
+        type("ko")
+        // The report for "k" arrives after "o" was typed
+        controller.selectionChanged(1, 1)
+        type("t")
+        assertEquals("kot", field.text.toString())
+        assertEquals(0, field.composingStart)
+        assertEquals("kot", controller.suggestions.typed)
+        // Space after a correction: the commit's report (between the word and its space) keeps the undo offer
+        type("a")
+        tap(box(KeyKind.DELETE))
+        type("x")
+        tap(box(KeyKind.DELETE))
+        controller.selectionChanged(3, 3)
+        // The app caught up: a report elsewhere is a cursor moved
+        controller.selectionChanged(1, 1)
+        assertEquals(-1, field.composingStart)
+        assertEquals(Suggestions.NONE, controller.suggestions)
+    }
+
+    @Test
+    fun `reports of a typo, Delete and a retype come in order without ending the word (review)`() {
+        suggesting()
+        type("ko")
+        type("a")
+        tap(box(KeyKind.DELETE))
+        type("x")
+        // The app lagging: "k", "o", "a", the Delete, "x"
+        for (place in listOf(1, 2, 3, 2, 3)) controller.selectionChanged(place, place)
+        assertEquals(0, field.composingStart)
+        assertEquals("kox", controller.suggestions.typed)
+    }
+
+    @Test
+    fun `an app that rewrites its text is followed after its first report (review)`() {
+        suggesting()
+        type("ok")
+        // The app cleared the field itself (a chat sent): a report the keyboard never expected
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        field.composingStart = -1
+        controller.selectionChanged(0, 0)
+        assertEquals(Suggestions.NONE, controller.suggestions)
+        type("hi")
+        assertEquals("hi", field.text.toString())
+        assertEquals(0, field.composingStart)
+    }
+
+    @Test
+    fun `the undo offer survives the reports of the correction and its space (review)`() {
+        suggesting()
+        type("zolw ")
+        // The correction's report (after "żółw"), then the space's
+        controller.selectionChanged(4, 4)
+        controller.selectionChanged(5, 5)
+        assertEquals(Undo("zolw", "żółw", " "), controller.undo)
+    }
+
+    @Test
+    fun `space right after a picked suggestion is its space, not a second one (review)`() {
+        suggesting()
+        type("dzi")
+        controller.pick(Suggestion("dzień", Suggestion.Kind.ALTERNATIVE))
+        tap(box(KeyKind.SPACE))
+        assertEquals("dzień ", field.text.toString())
+        // Suggestions for an earlier form of the word aren't put in
+        type("ko")
+        val stale = controller.suggestions
+        assertEquals("ko", stale.typed)
+    }
+
+    @Test
+    fun `the strip stays the suggestions' between words, the tools until the next letter (owner, 6 Dec 2026)`() {
+        suggesting()
+        assertTrue(controller.offersSuggestions)
+        controller.toolsShown = true
+        type("ko ")
+        assertFalse(controller.toolsShown)
+        controller.toolsShown = true
+        tap(box(KeyKind.SPACE))
+        assertTrue(controller.toolsShown)
+        suggesting(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        assertFalse(controller.offersSuggestions)
+    }
+
+    @Test
+    fun `a word right before the cursor is taken up again by typing or Delete (owner, 6 Dec 2026)`() {
+        // Begun on another keyboard
+        field.commit("kot")
+        suggesting()
+        type("a")
+        assertEquals("kota", field.text.toString())
+        assertEquals(0, field.composingStart)
+        assertEquals("kota", controller.suggestions.typed)
+        // Delete after a word in the field
+        type(" ")
+        field.commit("zolw")
+        controller.selectionChanged(field.start, field.end)
+        tap(box(KeyKind.DELETE))
+        assertEquals("kota zol", field.text.toString())
+        assertEquals("zol", controller.suggestions.typed)
+        // Punctuation after a word leaves it as it is
+        val other = FakeField()
+        other.commit("zolw")
+        val keyboard = KeyboardController(other, feedback, Fixtures.store, Fixtures.store.keyboardFor("pl"), { now })
+        keyboard.resize(360f, MEASURES)
+        keyboard.suggesterFor = { SuggestFixtures.polishAlone }
+        keyboard.start(Field.of(InputType.TYPE_CLASS_TEXT, 0), 4, 4)
+        val period = keyboard.geometry!!.keys.first { it.key.text == "." }
+        keyboard.down(1, period.touch.centerX, period.touch.centerY, now)
+        keyboard.up(1, now + 50)
+        assertEquals("zolw.", other.text.toString())
+        // Not in the middle of a word
+        assertEquals(Suggestions.NONE, keyboard.suggestions)
+    }
+
+    @Test
+    fun `a word is taken up where the app says the cursor is`() {
+        field.commit("zol")
+        controller.suggesterFor = { SuggestFixtures.polishAlone }
+        // The keyboard's own idea of the place is off; the app's text says where the cursor is
+        controller.start(Field.of(InputType.TYPE_CLASS_TEXT, 0), 0, 0)
+        type("w")
+        assertEquals("zolw", field.text.toString())
+        assertEquals(0, field.composingStart)
+        assertEquals("żółw", controller.suggestions.correction)
+        tap(box(KeyKind.SPACE))
+        assertEquals("żółw ", field.text.toString())
+    }
+
+    @Test
+    fun `the app's report of a word taken up doesn't end it (owner's test, 6 Dec 2026)`() {
+        field.commit("kot")
+        suggesting()
+        type("a")
+        // The report of the taken-up region (the cursor where it was), then of the letter
+        controller.selectionChanged(3, 3)
+        controller.selectionChanged(4, 4)
+        assertEquals(0, field.composingStart)
+        assertEquals("kota", controller.suggestions.typed)
+        type("ch")
+        assertEquals("kotach", controller.suggestions.typed)
+        // Delete after a word: the same
+        tap(box(KeyKind.SPACE))
+        field.commit("zolw")
+        now += 2000
+        controller.selectionChanged(field.start, field.end)
+        tap(box(KeyKind.DELETE))
+        controller.selectionChanged(11, 11)
+        controller.selectionChanged(10, 10)
+        assertEquals(7, field.composingStart)
+        assertEquals("zol", controller.suggestions.typed)
+    }
+
+    @Test
+    fun `a letter typed inside a word goes in as typed`() {
+        field.commit("kt")
+        field.select(1, 1)
+        suggesting()
+        type("o")
+        assertEquals("kot", field.text.toString())
+        assertEquals(-1, field.composingStart)
     }
 
     private companion object {

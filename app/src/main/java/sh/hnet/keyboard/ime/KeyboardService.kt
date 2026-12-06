@@ -9,11 +9,14 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.os.UserManager
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -36,9 +39,11 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import sh.hnet.keyboard.KeyboardApplication
@@ -47,6 +52,11 @@ import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.input.Field
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.KeyKind
+import sh.hnet.keyboard.layout.Keyboard
+import sh.hnet.keyboard.suggest.Proximity
+import sh.hnet.keyboard.suggest.Source
+import sh.hnet.keyboard.suggest.Suggester
+import sh.hnet.keyboard.suggest.Suggestions
 import sh.hnet.keyboard.ui.ime.KeyboardWindow
 import sh.hnet.keyboard.ui.ime.PREVIEW_ZONE
 import sh.hnet.keyboard.ui.theme.KeyboardTheme
@@ -155,6 +165,21 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         updateKeyboards()
         getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it)) }
         controller.onOneHanded = { value -> lifecycleScope.launch { preferences.setOneHanded(value) } }
+        controller.suggesterFor = ::suggesterFor
+        // Suggestions off the main thread, one request at a time; one overtaken by a newer one isn't computed (SPEC §6.2)
+        controller.schedule = { compute, deliver ->
+            val request = requests.incrementAndGet()
+            suggestThread.execute {
+                if (request != requests.get()) return@execute
+                val result = try {
+                    compute()
+                } catch (e: RuntimeException) {
+                    Log.e(TAG, "Suggestions failed: ${e.javaClass.simpleName}")
+                    Suggestions.NONE
+                }
+                mainThread.post { deliver(result) }
+            }
+        }
         lifecycleScope.launch {
             preferences.settings.collect {
                 controller.update(it)
@@ -271,6 +296,24 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     private val store get() = (application as KeyboardApplication).layouts
 
+    private val suggestThread = Executors.newSingleThreadExecutor()
+    private val mainThread = Handler(Looper.getMainLooper())
+    private val requests = AtomicLong()
+
+    /** Each keyboard's suggester, made on first use (its dictionaries mapped, its layout's neighbors worked out); null where no dictionary ships. */
+    private val suggesters = HashMap<List<String?>, Suggester?>()
+
+    // By its layout too: its keys' neighbors are the suggester's (review: a layout changed on the Languages page kept the old one's)
+    private fun suggesterFor(keyboard: Keyboard): Suggester? = suggesters.getOrPut(listOf(keyboard.tag, keyboard.layout.id, keyboard.partner?.tag)) {
+        // The keys typed are this keyboard's, also for the partner's words
+        val proximity = Proximity.of(keyboard.layout)
+        val sources = listOfNotNull(keyboard, keyboard.partner).mapNotNull { typed ->
+            val file = store.index.languages.firstOrNull { it.tag == typed.tag }?.dictionary ?: return@mapNotNull null
+            (application as KeyboardApplication).dictionaries.open(file)?.let { Source(typed.tag, it, proximity) }
+        }
+        if (sources.isEmpty()) null else Suggester(sources, keyboard.locale)
+    }
+
     /** This input method's id as Android knows it. */
     private val methodId by lazy { ComponentName(this, KeyboardService::class.java).flattenToShortString() }
 
@@ -383,6 +426,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     }
 
     override fun onDestroy() {
+        suggestThread.shutdownNow()
         stopWatchingUnlock()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         inputView = null
@@ -390,6 +434,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     }
 
     private companion object {
+        const val TAG = "Keyboard"
+
         /** Keys that type though they print nothing (KeyEvent.isPrintingKey leaves out space). */
         val TYPING_KEYS = setOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL)
     }

@@ -343,6 +343,12 @@ private object NoField : TextTarget {
 
     override fun commit(text: String) = Unit
 
+    override fun compose(text: String) = Unit
+
+    override fun finishComposing() = Unit
+
+    override fun composeRegion(start: Int, end: Int) = Unit
+
     override fun deleteBefore(length: Int) = Unit
 
     override fun key(code: Int, meta: Int) = Unit

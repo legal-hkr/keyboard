@@ -2,8 +2,8 @@ package sh.hnet.keyboard.ime
 
 import sh.hnet.keyboard.layout.KeyKind
 
-/** The text around the selection as the app reports it: [offset] is where [text] starts in the field. */
-data class Around(val text: CharSequence, val offset: Int)
+/** The text around the selection as the app reports it: [offset] is where [text] starts in the field, [selectionStart] where the selection starts in [text] (-1: not said). */
+data class Around(val text: CharSequence, val offset: Int, val selectionStart: Int = -1)
 
 /**
  * The field the keyboard types into, as the controller sees it (an `InputConnection` in the keyboard, a fake in tests). Every call is one request to the app; none waits for the keyboard's own state.
@@ -18,8 +18,17 @@ interface TextTarget {
     /** The text around the selection, [length] characters each side beyond it; null when the app doesn't say. */
     fun around(length: Int): Around?
 
-    /** Types [text] in place of the selection. */
+    /** Types [text] in place of the selection, or of the composing word where there is one. */
     fun commit(text: String)
+
+    /** The word being typed, underlined as composing text in place of the last one (SPEC §6.1): the cursor after it. */
+    fun compose(text: String)
+
+    /** The composing word left as it is, no longer composing. */
+    fun finishComposing()
+
+    /** The text from [start] to [end] (the field's places) made the composing word, as typed: a word taken up again. */
+    fun composeRegion(start: Int, end: Int)
 
     /** Removes [length] UTF-16 units before the cursor. */
     fun deleteBefore(length: Int)

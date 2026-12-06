@@ -1,0 +1,111 @@
+package sh.hnet.keyboard.ui.ime
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import sh.hnet.keyboard.R
+import sh.hnet.keyboard.ime.KeyboardController
+import sh.hnet.keyboard.suggest.Suggestion
+import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
+
+/**
+ * The strip while a word is being typed or a correction can be undone (SPEC §6.1–§6.3): the tools button, then three equal slots. Left the typed word (or, right after a correction, the typed word with `undo`), middle what space puts in (in the pill when it changes the word), right the next best; a tap puts a slot's word in. The tools button shows the tools row instead until the next letter.
+ */
+@Composable
+fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: Float) {
+    val suggestions = controller.suggestions
+    val undo = controller.undo
+    // Right after a correction, before the next word: only the offer to undo it
+    val slots = if (undo != null && suggestions.middle == null) listOf(Suggestion(undo.original, Suggestion.Kind.TYPED), null, null) else listOf(suggestions.left, suggestions.middle, suggestions.right)
+    Row(
+        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TooltipIconToggleButton(
+            R.drawable.ic_grid_view,
+            stringResource(R.string.tooltip_tools),
+            checked = false,
+            onCheckedChange = { controller.toolsShown = true },
+            colors = IconButtonDefaults.iconToggleButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        )
+        Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
+            slots.forEachIndexed { index, slot ->
+                if (index > 0) {
+                    // A line between two words, as Gboard's (owner, 6 Dec 2026); none beside an empty slot. Its place is kept either way, so the slots stay equal
+                    Box(Modifier.width(DIVIDER_WIDTH).height(DIVIDER_HEIGHT)) {
+                        if (slot != null && slots[index - 1] != null) VerticalDivider(thickness = DIVIDER_WIDTH)
+                    }
+                }
+                // As tall as the tools button, not the strip (owner, 6 Dec 2026)
+                Slot(slot, undo = index == 0 && undo != null && slot?.word == undo.original, onPick = controller::pick, modifier = Modifier.weight(1f).height(SLOT_HEIGHT))
+            }
+        }
+    }
+}
+
+/** One slot: its word on a round touch target; the correction in a pill on `surface-bright` (SPEC §6.2), the undo offer with its icon (§6.3). */
+@Composable
+private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit, modifier: Modifier) {
+    if (slot == null) {
+        Spacer(modifier)
+        return
+    }
+    val undoLabel = stringResource(R.string.content_description_undo_correction, slot.word)
+    Box(
+        modifier
+            // Its highlight clear of the lines between the slots (owner, 6 Dec 2026)
+            .padding(horizontal = SLOT_GAP)
+            .clip(CircleShape)
+            .clickable { onPick(slot) }
+            .then(if (undo) Modifier.semantics { contentDescription = undoLabel } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (slot.kind == Suggestion.Kind.CORRECTION) {
+            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceBright, modifier = Modifier.height(PILL_HEIGHT)) {
+                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text(slot.word, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+            }
+        } else {
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (undo) {
+                    Icon(painterResource(R.drawable.ic_undo), contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(UNDO_ICON))
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(slot.word, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            }
+        }
+    }
+}
+
+private val PILL_HEIGHT = 36.dp
+private val SLOT_HEIGHT = 40.dp
+private val SLOT_GAP = 4.dp
+private val DIVIDER_WIDTH = 1.dp
+private val DIVIDER_HEIGHT = 20.dp
+private val UNDO_ICON = 18.dp

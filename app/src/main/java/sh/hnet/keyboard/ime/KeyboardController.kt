@@ -40,6 +40,10 @@ import sh.hnet.keyboard.layout.PanelRow
 import sh.hnet.keyboard.layout.Panels
 import sh.hnet.keyboard.layout.Popup
 import sh.hnet.keyboard.layout.PopupCell
+import sh.hnet.keyboard.suggest.SuggestOptions
+import sh.hnet.keyboard.suggest.Suggester
+import sh.hnet.keyboard.suggest.Suggestion
+import sh.hnet.keyboard.suggest.Suggestions
 import sh.hnet.keyboard.layout.PopupLayout
 import sh.hnet.keyboard.layout.PopupMetrics
 import sh.hnet.keyboard.layout.Split
@@ -80,6 +84,9 @@ data class Preview(val box: KeyBox, val text: String, val held: Boolean = true)
 
 /** The long-press popup that is open, with its selected cell (row, column); null when releasing would cancel. */
 data class OpenPopup(val box: KeyBox, val layout: PopupLayout, val selected: Pair<Int, Int>?)
+
+/** A correction autocorrect made (SPEC §6.3): the [original] typed word, its [corrected] form and the [separator] typed after it (space or punctuation), which Delete or the strip's undo slot brings back as typed. */
+data class Undo(val original: String, val corrected: String, val separator: String)
 
 /**
  * The keyboard's state and its answers to touches (SPEC §3–§5, §9, §11): it feeds the touch machine, applies its effects to the field through [target], and holds what the keys area shows (the panel's keys and their places, Shift, the pressed keys, the preview, the popup, the trackpad). Free of Android's views, so its rules run in tests with a fake field.
@@ -205,6 +212,11 @@ class KeyboardController(
             hasSelection = selectionStart >= 0 && selectionStart != value
         }
 
+    /**
+     * The cursor's place after each of the keyboard's own edits not yet reported, oldest first, with when it was made ([clock]): the app's reports come late, one for each edit (one for a batch), and a report matching one of these is that edit's, not the cursor moved (review: fast typing ended the word being typed). A report matching none is a move, even where the keyboard's guess of an edit was wrong (an app that rewrites its text): it then corrects itself (review).
+     */
+    private val expected = ArrayDeque<Pair<Int, Long>>()
+
     /** The panel the editing panel came from, where `ABC` and the Editing tool lead back (SPEC §2.2). */
     private var beforeEditing = PanelKind.LETTERS
 
@@ -230,6 +242,37 @@ class KeyboardController(
     /** When the last arrow was sent ([clock]). */
     private var arrowAt = 0L
 
+    // Suggestions (SPEC §6)
+
+    /** What the strip shows for the word being typed (SPEC §6.2); [Suggestions.NONE] while no word is. */
+    var suggestions by mutableStateOf(Suggestions.NONE)
+        private set
+
+    /** The word autocorrect just replaced, offered back in the strip's left slot (SPEC §6.3) until the next character typed. */
+    var undo: Undo? by mutableStateOf(null)
+        private set
+
+    /** The strip shows its tools in place of the suggestions (its tools button, SPEC §6.1); the next letter puts the suggestions back (owner, 6 Dec 2026). */
+    var toolsShown by mutableStateOf(false)
+
+    /** The field takes suggestions and the keyboard has a dictionary: the strip is the suggestions' (its tools behind the tools button, even with nothing to suggest: no switching after every word; owner, 6 Dec 2026), else the tools row. */
+    val offersSuggestions: Boolean get() = this.field.composes && suggesterFor(keyboard) != null
+
+    /** The suggester of a keyboard (its dictionaries, the partner's too); null where none ships. Set by the keyboard service. */
+    var suggesterFor: (Keyboard) -> Suggester? = { null }
+
+    /** Runs a suggestion request and hands its result back on this controller's thread: the keyboard computes off the main thread, the tests at once. */
+    var schedule: (compute: () -> Suggestions, deliver: (Suggestions) -> Unit) -> Unit = { compute, deliver -> deliver(compute()) }
+
+    /** The word being typed, shown underlined as the field's composing text; empty between words. */
+    private var composing = ""
+
+    /** Words whose correction the user undid in this field: never corrected again here (SPEC §6.3). */
+    private val rejected = HashSet<String>()
+
+    /** A space put in after a picked suggestion: punctuation typed next goes before it (SPEC §6.2). */
+    private var autoSpace = false
+
     /** Measures a popup cell's label as drawn, after an app string it names ("@wait") is put in; set by the keys area. */
     var labelWidth: (String) -> Float = { 0f }
 
@@ -250,6 +293,13 @@ class KeyboardController(
 
     /** A field got the keyboard (SPEC §5): its keypad or the letters, Shift as its text asks. The same field restarted by its app keeps the panel, Shift and the gesture (review: Caps lock and the symbols were lost on every restart). */
     fun start(field: Field, selectionStart: Int, selectionEnd: Int, restarting: Boolean = false) {
+        // A field (re)started: whatever was composing is its app's now, and no report is one of the last field's edits
+        expected.clear()
+        composing = ""
+        suggestions = Suggestions.NONE
+        undo = null
+        autoSpace = false
+        toolsShown = false
         if (restarting && field == this.field) {
             // A restart by Android itself (a rotation) brings the EditorInfo of the field's first start, its selection as old as that: unknown until the app reports it, where it will (review, 6 Dec 2026)
             val asked = target.requestSelection()
@@ -260,6 +310,7 @@ class KeyboardController(
         }
         apply(machine.cancel())
         this.field = field
+        rejected.clear()
         shift.reset()
         panel = if (field.keypad == Keypad.LETTERS) PanelKind.LETTERS else PanelKind.KEYPAD
         selectMode = false
@@ -278,6 +329,8 @@ class KeyboardController(
     fun finish() {
         apply(machine.cancel())
         preview = null
+        finishWord()
+        expected.clear()
     }
 
     /** The app reports the selection. The keyboard's own edits were already followed (their report changes nothing); anything else moved the cursor. */
@@ -292,9 +345,24 @@ class KeyboardController(
             }
             return
         }
+        // A report of one of the keyboard's own edits: that edit and the ones before it are reported, the place is known already
+        val now = clock()
+        while (expected.isNotEmpty() && now - expected.first().second > LATE_REPORT_MS) expected.removeFirst()
+        if (start == end) {
+            val match = expected.indexOfFirst { it.first == start }
+            if (match >= 0) {
+                repeat(match + 1) { expected.removeFirst() }
+                return
+            }
+        }
         if (start == selectionStart && end == selectionEnd) return
+        expected.clear()
         selectionStart = start
         selectionEnd = end
+        // The cursor moved elsewhere: the word being typed stays as it is, the undo offer goes
+        finishWord()
+        undo = null
+        autoSpace = false
         // The cursor moved elsewhere: a space typed there is not a double space (review)
         lastSpace = null
         if (machine.active) capitalsStale = true else updateCapitals()
@@ -360,6 +428,8 @@ class KeyboardController(
         // A space before the switch and one after it are not a double space (review)
         lastSpace = null
         build()
+        // The word being typed in the other language's dictionaries
+        if (composing.isNotEmpty()) requestSuggestions()
         if (notify) {
             asked = chosen.tag
             askedAt = clock()
@@ -501,6 +571,9 @@ class KeyboardController(
                 }
             }
             TouchEffect.TrackpadStarted -> {
+                finishWord()
+                undo = null
+                autoSpace = false
                 trackpad = true
                 selecting = false
                 pendingKeys = 0
@@ -530,7 +603,31 @@ class KeyboardController(
     private fun type(box: KeyBox, text: String) {
         // A letter takes its case from Shift now, not from when it was pressed (rolling "th" at a sentence's start gives "Th")
         val typed = if (box.key.cased) Casing.apply(text, shift.upper, keyboard.locale) else text
-        write(typed)
+        undo = null
+        toolsShown = false
+        val picked = autoSpace
+        autoSpace = false
+        if (composes(typed)) {
+            composing += typed
+            target.compose(composing)
+            advance(typed.length)
+            requestSuggestions()
+        } else {
+            // Punctuation ends the word: corrected where the keyboard is confident (SPEC §6.3); one edit for the app
+            var corrected: Pair<String, String>? = null
+            target.batch {
+                if (composing.isNotEmpty()) corrected = endWord(autocorrect = true)
+                if (picked && typed in SWAPPED_PUNCTUATION && target.before(1)?.toString() == " ") {
+                    // After a picked suggestion's space: "word, " rather than "word ," (SPEC §6.2)
+                    target.deleteBefore(1)
+                    target.commit("$typed ")
+                    advance(typed.length)
+                } else {
+                    write(typed)
+                }
+            }
+            corrected?.let { (original, correction) -> undo = Undo(original, correction, typed) }
+        }
         lastSpace = null
         if (panel == PanelKind.SYMBOLS || panel == PanelKind.SYMBOLS_MORE) lettersAfterSpace = !typed.all { it.isDigit() }
         shift.typed()
@@ -584,13 +681,37 @@ class KeyboardController(
     /** Follows the keyboard's own edit of the selection's place by [length] (negative: deleted), so its report is recognized and Delete right after typing over a selection deletes (review). */
     private fun advance(length: Int) {
         if (selectionStart < 0) return
-        selectionStart = maxOf(0, minOf(selectionStart, selectionEnd) + length)
+        val from = minOf(selectionStart, selectionEnd)
+        selectionStart = maxOf(0, from + length)
         selectionEnd = selectionStart
+        // Where this edit leaves the cursor, for the app's late report of it
+        expected.addLast(selectionStart to clock())
+        if (expected.size > MAX_EXPECTED) expected.removeFirst()
     }
 
     /** The space bar's tap (SPEC §3.9, §4): a space, or ". " for a second space soon after one, then the letters again after a symbol. */
     private fun space() {
+        undo = null
         val now = clock()
+        // The space a picked suggestion put in is this one (review: two spaces); a second space after it gives the period as usual
+        if (autoSpace) {
+            autoSpace = false
+            lastSpace = now
+            return
+        }
+        if (composing.isNotEmpty()) {
+            // The word's end and its space as one edit for the app (one report)
+            var corrected: Pair<String, String>? = null
+            target.batch {
+                corrected = endWord(autocorrect = true)
+                write(" ")
+            }
+            lastSpace = now
+            corrected?.let { (original, correction) -> undo = Undo(original, correction, " ") }
+            if (lettersAfterSpace) showPanel(PanelKind.LETTERS)
+            updateCapitals()
+            return
+        }
         val last = lastSpace
         if (settings.doubleSpacePeriod && !field.raw && last != null && now - last <= DOUBLE_SPACE_MS && TextRules.doubleSpacePeriod(target.before(CONTEXT), field)) {
             target.batch {
@@ -610,8 +731,24 @@ class KeyboardController(
     /** Delete (SPEC §3.10): the selection, else the last character as people see it; Android's Delete key where the app gives no text. */
     private fun deleteCharacter() {
         lastSpace = null
+        autoSpace = false
+        // Right after a correction: the typed word back (SPEC §6.3)
+        if (undo != null && revert()) {
+            updateCapitals()
+            return
+        }
+        undo = null
+        // Delete right after a word in the field takes it up again, with its suggestions (owner, 6 Dec 2026)
+        if (composing.isEmpty() && !field.raw) takeUpWord()
         when {
             field.raw -> target.key(KeyEvent.KEYCODE_DEL)
+            composing.isNotEmpty() && !hasSelection -> {
+                val length = TextRules.lastGraphemeLength(composing)
+                composing = composing.dropLast(length)
+                target.compose(composing)
+                advance(-length)
+                if (composing.isEmpty()) finishWord() else requestSuggestions()
+            }
             deleteSelection() -> Unit
             else -> {
                 val before = target.before(CONTEXT)
@@ -630,6 +767,19 @@ class KeyboardController(
     /** Delete held long (SPEC §3.10): the word before the cursor with the spaces after it. */
     private fun deleteWord() {
         lastSpace = null
+        undo = null
+        autoSpace = false
+        // The word being typed goes whole
+        if (composing.isNotEmpty() && !hasSelection) {
+            val length = composing.length
+            composing = ""
+            target.compose("")
+            advance(-length)
+            finishWord()
+            updateCapitals()
+            return
+        }
+        finishWord()
         when {
             field.raw -> target.key(KeyEvent.KEYCODE_DEL)
             deleteSelection() -> Unit
@@ -655,9 +805,152 @@ class KeyboardController(
         return true
     }
 
+    // Words and suggestions (SPEC §6)
+
+    /** The strip's slot tapped (SPEC §6.2): its word in place of the one being typed, and a space; the typed word kept (left slot) isn't corrected again here; the undo offer (left slot) puts the typed word back. */
+    fun pick(slot: Suggestion) {
+        if (undo?.let { slot.kind == Suggestion.Kind.TYPED && slot.word == it.original } == true) {
+            revert()
+            updateCapitals()
+            return
+        }
+        // Suggestions for an earlier form of the word aren't put in place of this one (review)
+        if (composing.isEmpty() || suggestions.typed != composing) return
+        val word = slot.word
+        target.batch {
+            target.commit(word)
+            advance(word.length - composing.length)
+            write(" ")
+        }
+        if (slot.kind == Suggestion.Kind.TYPED) rejected += word.lowercase(keyboard.locale)
+        composing = ""
+        suggestions = Suggestions.NONE
+        autoSpace = true
+        lastSpace = null
+        toolsShown = false
+        if (lettersAfterSpace) showPanel(PanelKind.LETTERS)
+        updateCapitals()
+    }
+
+    /** [typed] goes on (or starts) the word being typed: letters, and digits or an apostrophe inside a word, where the field takes suggestions and a dictionary ships; typed right after a word in the field, that word is taken up again (owner, 6 Dec 2026: a word begun on another keyboard). */
+    private fun composes(typed: String): Boolean {
+        if (!offersSuggestions || hasSelection) return false
+        if (composing.isNotEmpty()) return TextRules.continuesWord(composing, typed)
+        // Only for what goes on with the word: punctuation after it doesn't take it up (and correct it)
+        if (TextRules.continuesWord("x", typed) && takeUpWord()) return true
+        if (!typed.first().isLetter()) return false
+        // Not inside or against a word that wasn't taken up (the middle of one): typed as is
+        val before = target.before(1)
+        val after = target.after(1)
+        return (before.isNullOrEmpty() || !TextRules.isWordChar(before.last())) && (after.isNullOrEmpty() || !TextRules.isWordChar(after[0]))
+    }
+
+    /**
+     * The word right before the cursor made the word being typed again, as it is (its composing region), so typing or Delete goes on with it and its suggestions (owner, 6 Dec 2026: a word begun on another keyboard, or the cursor put after a word). Not in the middle of a word, nor where the field's place is unknown; true when one was taken up.
+     */
+    private fun takeUpWord(): Boolean {
+        if (composing.isNotEmpty() || !offersSuggestions || hasSelection) return false
+        val after = target.after(1)
+        if (!after.isNullOrEmpty() && TextRules.isWordChar(after[0])) return false
+        val before = target.before(WORD_CONTEXT)?.toString() ?: return false
+        val word = TextRules.lastWord(before)
+        if (word.isEmpty() || !word.first().isLetter()) return false
+        // The cursor's place as the app says it with its text, where it does; else the keyboard's own
+        val cursor = target.around(0)?.takeIf { it.selectionStart >= 0 }?.let { it.offset + it.selectionStart } ?: selectionStart
+        if (cursor < word.length) return false
+        if (cursor != selectionStart) {
+            selectionStart = cursor
+            selectionEnd = cursor
+            expected.clear()
+        }
+        target.composeRegion(cursor - word.length, cursor)
+        // An edit of its own: the app reports it (its composing region changed), the cursor where it was; unexpected, that report ended the word just taken up (owner's test, 6 Dec 2026)
+        expected.addLast(cursor to clock())
+        composing = word
+        return true
+    }
+
+    /** Ends the word being typed: the correction in its place when [autocorrect] and the keyboard is confident, else the word as typed. The word and its correction when one was made. */
+    private fun endWord(autocorrect: Boolean): Pair<String, String>? {
+        val word = composing
+        composing = ""
+        suggestions = Suggestions.NONE
+        val correction = if (autocorrect && word.lowercase(keyboard.locale) !in rejected) correctionFor(word) else null
+        return if (correction != null && correction != word) {
+            target.commit(correction)
+            advance(correction.length - word.length)
+            word to correction
+        } else {
+            target.finishComposing()
+            null
+        }
+    }
+
+    /** The word being typed left as typed (the cursor moved, another field, a command). */
+    private fun finishWord() {
+        if (composing.isNotEmpty()) target.finishComposing()
+        composing = ""
+        suggestions = Suggestions.NONE
+    }
+
+    /** What space puts in for [word]: the strip's correction when it's for this word, else asked now (the strip's may be on its way). Never in addresses and e-mails, nor with autocorrect off. */
+    private fun correctionFor(word: String): String? {
+        val options = suggestOptions() ?: return null
+        if (!options.autocorrect) return null
+        if (suggestions.typed == word) return suggestions.correction
+        return try {
+            suggesterFor(keyboard)?.suggest(word, previousWords(word), options)?.correction
+        } catch (e: RuntimeException) {
+            // As the strip's own requests: no correction rather than a keyboard gone (review)
+            null
+        }
+    }
+
+    private fun suggestOptions(): SuggestOptions? = if (field.composes) SuggestOptions(autocorrect = !field.url && !field.email) else null
+
+    /** The undo offer taken: the correction and what followed it replaced by the typed word and the same; true when the text still ended so. */
+    private fun revert(): Boolean {
+        val offer = undo ?: return false
+        undo = null
+        val replaced = offer.corrected + offer.separator
+        val before = target.before(replaced.length)?.toString()
+        if (before != replaced) return false
+        target.batch {
+            target.deleteBefore(replaced.length)
+            target.commit(offer.original + offer.separator)
+        }
+        advance(offer.original.length - offer.corrected.length)
+        rejected += offer.original.lowercase(keyboard.locale)
+        return true
+    }
+
+    /** Asks for the suggestions of the word being typed; a result for a word no longer typed is dropped. */
+    private fun requestSuggestions() {
+        val suggester = suggesterFor(keyboard)
+        val options = suggestOptions()
+        if (suggester == null || options == null || composing.isEmpty()) {
+            suggestions = Suggestions.NONE
+            return
+        }
+        val typed = composing
+        val previous = previousWords(typed)
+        // A failed request (nothing) clears the strip, so no earlier form's suggestions stay (review)
+        schedule({ suggester.suggest(typed, previous, options) }) { result -> if (result.typed == composing || result == Suggestions.NONE) suggestions = result }
+    }
+
+    /** The sentence's words before [word] (SPEC §6.6): the text before the cursor, back to the sentence's end. */
+    private fun previousWords(word: String): List<String> {
+        val before = target.before(WORD_CONTEXT)?.toString()?.removeSuffix(word) ?: return emptyList()
+        val sentence = before.substring(before.indexOfLast { it in SENTENCE_ENDS } + 1)
+        return sentence.split(Regex("[^\\p{L}\\p{N}'’]+")).filter { it.isNotEmpty() }
+    }
+
     /** The action key (SPEC §3.7): the field's action, or a new line. */
     private fun action() {
         lastSpace = null
+        undo = null
+        autoSpace = false
+        finishWord()
         when {
             field.raw -> target.key(KeyEvent.KEYCODE_ENTER)
             field.action != Action.ENTER -> target.action(field.editorAction)
@@ -734,6 +1027,9 @@ class KeyboardController(
     /** The editing panel's commands (SPEC §14), as the field's own keys and text commands: the moves extend the selection while Select is on. */
     private fun edit(command: String) {
         lastSpace = null
+        undo = null
+        autoSpace = false
+        finishWord()
         val meta = if (selectMode) KeyEvent.META_SHIFT_ON else 0
         when (command) {
             "left" -> move(KeyEvent.KEYCODE_DPAD_LEFT, meta, back = true)
@@ -896,6 +1192,18 @@ class KeyboardController(
 
         /** For Delete's whole words. */
         private const val WORD_CONTEXT = 64
+
+        /** How late the app's report of the keyboard's own edit may come (a frame or two, longer in a busy app). */
+        private const val LATE_REPORT_MS = 1000L
+
+        /** Edits waiting for their report, at most (fast typing in a slow app). */
+        private const val MAX_EXPECTED = 32
+
+        /** Punctuation that goes before a picked suggestion's space (SPEC §6.2). */
+        private val SWAPPED_PUNCTUATION = setOf(".", ",", "!", "?", ";", ":")
+
+        /** Where a sentence ends, for its words (SPEC §6.6). */
+        private const val SENTENCE_ENDS = ".!?…\n"
 
         /** Characters read each side for the trackpad's steps. */
         private const val MOVE_CONTEXT = 64

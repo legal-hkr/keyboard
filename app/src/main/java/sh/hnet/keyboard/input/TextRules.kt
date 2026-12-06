@@ -82,6 +82,20 @@ object TextRules {
 
     private const val APOSTROPHES = "'’"
 
+    /** The word that [before] ends with: word characters, an apostrophe only between two of them (`don't`); empty when it ends otherwise. */
+    fun lastWord(before: String): String {
+        var start = before.length
+        while (start > 0) {
+            val c = before[start - 1]
+            when {
+                isWordChar(c) -> start--
+                c in APOSTROPHES && start >= 2 && start < before.length && isWordChar(before[start - 2]) -> start--
+                else -> break
+            }
+        }
+        return before.substring(start)
+    }
+
     /** Whether [text] typed now continues the composing [word] rather than ending it. */
     fun continuesWord(word: String, text: String): Boolean {
         if (text.isEmpty()) return false

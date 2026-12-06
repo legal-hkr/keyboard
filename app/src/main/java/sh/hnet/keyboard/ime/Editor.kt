@@ -17,13 +17,25 @@ class Editor(private val service: InputMethodService) : TextTarget {
     override fun after(length: Int): CharSequence? = connection?.getTextAfterCursor(length, 0)
 
     /** Null where the app doesn't know the text's offset (-1: an InputConnection without its own getSurroundingText), which no move can be measured from (review, 6 Dec 2026). */
-    override fun around(length: Int): Around? = connection?.getSurroundingText(length, length, 0)?.takeIf { it.offset >= 0 }?.let { Around(it.text, it.offset) }
+    override fun around(length: Int): Around? = connection?.getSurroundingText(length, length, 0)?.takeIf { it.offset >= 0 }?.let { Around(it.text, it.offset, it.selectionStart) }
 
     /** Once (no monitoring): getSurroundingText would bring the selected text along, a whole document after Select all (review). */
     override fun requestSelection(): Boolean = connection?.requestCursorUpdates(InputConnection.CURSOR_UPDATE_IMMEDIATE) ?: false
 
     override fun commit(text: String) {
         connection?.commitText(text, 1)
+    }
+
+    override fun compose(text: String) {
+        connection?.setComposingText(text, 1)
+    }
+
+    override fun finishComposing() {
+        connection?.finishComposingText()
+    }
+
+    override fun composeRegion(start: Int, end: Int) {
+        connection?.setComposingRegion(start, end)
     }
 
     override fun deleteBefore(length: Int) {
