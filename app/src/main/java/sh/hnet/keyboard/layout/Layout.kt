@@ -87,6 +87,8 @@ data class LanguageIndex(val languages: List<LanguageLayouts>)
 data class LanguageLayouts(
     /** BCP 47 language ("pl"). */
     val tag: String,
+    /** Its name where the language's own isn't enough, in its own language ("English (US)": its layout and dictionary are American; owner, 7 Dec 2026); else the language's name. */
+    val name: String? = null,
     val layouts: List<String>,
     /** The dictionary shipped for it, a file in `assets/dictionaries` (SPEC §16.3); null where none ships. */
     val dictionary: String? = null,

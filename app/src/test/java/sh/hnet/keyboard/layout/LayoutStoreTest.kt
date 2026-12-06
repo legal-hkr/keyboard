@@ -9,11 +9,11 @@ import org.junit.Test
 
 class LayoutStoreTest {
     @Test
-    fun `a keyboard is named in its own language, English where the phone's isn't shipped`() {
+    fun `a keyboard is named in its own language, English (US) where the phone's isn't shipped`() {
         val polski = Fixtures.store.keyboardFor("pl")
         assertEquals("Polski", polski.name)
         assertEquals("qwerty_pl", polski.layout.id)
-        assertEquals("English", Fixtures.store.keyboardFor("fr").name)
+        assertEquals("English (US)", Fixtures.store.keyboardFor("fr").name)
     }
 
     @Test

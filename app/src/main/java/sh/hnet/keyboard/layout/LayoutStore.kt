@@ -27,7 +27,7 @@ class LayoutStore(private val read: (String) -> String) {
     fun keyboardFor(language: String, layoutId: String? = null): Keyboard {
         val entry = index.languages.firstOrNull { it.tag == language } ?: index.languages.first { it.tag == FALLBACK }
         val locale = Locale.forLanguageTag(entry.tag)
-        val name = locale.getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) }
+        val name = entry.name ?: locale.getDisplayLanguage(locale).replaceFirstChar { it.titlecase(locale) }
         return Keyboard(entry.tag, locale, name, layout(layoutId?.takeIf { it in entry.layouts } ?: entry.layouts.first()))
     }
 

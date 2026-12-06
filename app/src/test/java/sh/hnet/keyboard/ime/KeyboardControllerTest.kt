@@ -770,7 +770,7 @@ class KeyboardControllerTest {
         start(InputType.TYPE_CLASS_TEXT)
         assertEquals("Polski", controller.spaceName)
         controller.selectLanguage("en")
-        assertEquals("English + Polski", controller.spaceName)
+        assertEquals("English (US) + Polski", controller.spaceName)
         // English typed together with Polski has the Polish letters first (owner, 4 Dec 2026)
         assertEquals("ą", box("a").key.popup.rows[0][0].text)
         controller.selectLanguage("pl")
