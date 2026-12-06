@@ -116,7 +116,7 @@ fun keysHeight(controller: KeyboardController, pitch: Dp): Dp {
 /** The keys area's measures in pixels (SPEC §2.4, §3.1, §3.4, §3.5, §9.2); the keyboard's and the Appearance page's preview. */
 fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Measures = with(density) {
     Measures(
-        metrics = Metrics(rowPitch = pitch.toPx(), sidePadding = PADDING.toPx(), topPadding = PADDING.toPx(), bottomPadding = PADDING.toPx(), gapX = 4.dp.toPx(), gapY = 8.dp.toPx()),
+        metrics = Metrics(rowPitch = pitch.toPx(), sidePadding = PADDING.toPx(), topPadding = PADDING.toPx(), bottomPadding = PADDING.toPx(), gapX = KEY_GAP_X.toPx(), gapY = KEY_GAP_Y.toPx()),
         popup = PopupMetrics(cellHeight = 48.dp.toPx(), padding = 4.dp.toPx(), gap = 2.dp.toPx(), margin = 4.dp.toPx()),
         cell = 36.dp.toPx(),
         wideCell = 44.dp.toPx(),
@@ -209,6 +209,10 @@ private val STRIP = 48.dp
 private val STRIP_LANDSCAPE = 40.dp
 private const val LANDSCAPE_FACTOR = 0.7f
 private val PADDING = 4.dp
+
+/** The gaps between the keys (owner, 6 Dec 2026, tried after the larger letters: 6 and 10 in place of SPEC §3.1's 4 and 8, smaller keys standing apart more); the touch areas still tile the keys area without gaps. */
+private val KEY_GAP_X = 6.dp
+private val KEY_GAP_Y = 10.dp
 private const val DEFAULT_ROWS = 4f
 /** Unfolded foldables and tablets: the smallest width from which a screen is large (SPEC §10.2). */
 const val LARGE_SCREEN_DP = 600
