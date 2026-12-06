@@ -106,8 +106,10 @@
 
     <!-- Stage 1f: languages -->
     <string name="label_space_pair">%1$s + %2$s</string>
-    <string name="content_description_key_language">Next language</string>
-    <string name="label_subtype" translatable="false">%s</string>
+    <!-- Android's names of the keyboard's languages (its switch button's list): each in its own language with its capital, as on the space bar (owner, 7 Dec 2026: Android's own "%s" gave the phone's language in lower case) -->
+    <string name="subtype_pl" translatable="false">Polski</string>
+    <string name="subtype_en" translatable="false">English</string>
+    <string name="subtype_de" translatable="false">Deutsch</string>
 
     <!-- Stage 1g: the Typing page and Vibration and sound -->
     <string name="title_settings_group_typing">Typing</string>

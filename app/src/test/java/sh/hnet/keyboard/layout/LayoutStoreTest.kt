@@ -64,4 +64,15 @@ class LayoutStoreTest {
         val subtypes = Regex("""languageTag="([^"]+)"[^/]*subtypeId="(\d+)"""").findAll(xml).map { Locale.forLanguageTag(it.groupValues[1]).language to it.groupValues[2].toInt() }.toList()
         assertEquals(Fixtures.store.index.languages.map { it.tag to it.subtypeId }, subtypes)
     }
+
+    @Test
+    fun `Android's list names each language as the space bar does (owner, 7 Dec 2026)`() {
+        val xml = File("src/main/res/xml/method.xml").readText()
+        val strings = File("src/main/res/values/strings.xml").readText()
+        val labels = Regex("""label="@string/([^"]+)"\s*android:languageTag="([^"]+)"""").findAll(xml).map { match ->
+            val name = Regex("""<string name="${match.groupValues[1]}"[^>]*>([^<]+)</string>""").find(strings)!!.groupValues[1]
+            Locale.forLanguageTag(match.groupValues[2]).language to name
+        }.toList()
+        assertEquals(Fixtures.store.index.languages.map { it.tag to Fixtures.store.keyboardFor(it.tag).name }, labels)
+    }
 }

@@ -23,7 +23,6 @@ enum class KeyKind {
     DELETE,
     SPACE,
     ACTION,
-    LANGUAGE,
 
     /** `?123`: the symbols' first page (or, from letters opened in a number field, back to its keypad). */
     SYMBOLS,

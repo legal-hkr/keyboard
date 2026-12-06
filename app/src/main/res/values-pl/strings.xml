@@ -105,7 +105,6 @@
 
     <!-- Stage 1f: languages -->
     <string name="label_space_pair">%1$s + %2$s</string>
-    <string name="content_description_key_language">Następny język</string>
 
     <!-- Stage 1g: the Typing page and Vibration and sound -->
     <string name="title_settings_group_typing">Pisanie</string>

@@ -11,7 +11,7 @@ import sh.hnet.keyboard.layout.PopupLayout
 interface TouchHost {
     fun hit(x: Float, y: Float): KeyBox?
 
-    /** The popup [box]'s key opens when held; null when it has none (the language key with one keyboard). */
+    /** The popup [box]'s key opens when held; null when it has none. */
     fun popup(box: KeyBox): PopupLayout?
 }
 
@@ -37,10 +37,10 @@ sealed interface TouchEffect {
     /** A character key typed its text, or a popup's choice ([text]), as the key showed it when pressed; a [sh.hnet.keyboard.layout.Key.cased] letter takes its case from Shift as it is typed (rolling at a sentence's start). */
     data class Type(val box: KeyBox, val text: String) : TouchEffect
 
-    /** A function key was tapped (space, Delete once, the action key, the language key, `?123`, `ABC`, `=\<`). */
+    /** A function key was tapped (space, Delete once, the action key, `?123`, `ABC`, `=\<`). */
     data class Tap(val box: KeyBox) : TouchEffect
 
-    /** A popup choice that isn't text: the language list's keyboard, the action key's new line. */
+    /** A popup choice that isn't text: the action key's new line. */
     data class Choose(val box: KeyBox, val cell: PopupCell) : TouchEffect
 
     data class ShiftDown(val time: Long) : TouchEffect
@@ -152,7 +152,7 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                 null
             }
             box.key.repeats -> time + REPEAT_START_MS
-            box.key.kind == KeyKind.SPACE || box.key.kind == KeyKind.LANGUAGE -> time + config.longPressMs
+            box.key.kind == KeyKind.SPACE -> time + config.longPressMs
             else -> if (box.key.popup.isEmpty) null else time + config.longPressMs
         }
         return effects
@@ -240,7 +240,7 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                 val cell = pointer.selected?.let { (row, col) -> layout?.popup?.rows?.getOrNull(row)?.getOrNull(col) }
                 if (box != null && cell != null) {
                     effects += when (box.key.kind) {
-                        KeyKind.LANGUAGE, KeyKind.ACTION -> TouchEffect.Choose(box, cell)
+                        KeyKind.ACTION -> TouchEffect.Choose(box, cell)
                         else -> TouchEffect.Type(box, cell.text)
                     }
                 }

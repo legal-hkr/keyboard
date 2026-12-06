@@ -3,22 +3,27 @@ package sh.hnet.keyboard
 import android.app.Application
 import android.os.Handler
 import android.os.Looper
-import kotlinx.coroutines.flow.MutableStateFlow
 import android.util.Log
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import sh.hnet.keyboard.backup.BackupManager
 import sh.hnet.keyboard.dictionary.AddedDictionaries
 import sh.hnet.keyboard.dictionary.BundledDictionaries
+import sh.hnet.keyboard.ime.EnabledSubtypes
+import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.learn.LearnedStore
 import sh.hnet.keyboard.learn.UserPair
 import sh.hnet.keyboard.learn.UserPairs
 import sh.hnet.keyboard.learn.UserWord
 import sh.hnet.keyboard.learn.UserWords
-import sh.hnet.keyboard.layout.LayoutStore
 
 /**
  * The process of both the app and the keyboard (one process: a change made in Settings reaches the keyboard at once). The keyboard runs before the phone's first unlock (SPEC §11), so nothing here may touch credential-encrypted storage while it starts.
@@ -26,6 +31,16 @@ import sh.hnet.keyboard.layout.LayoutStore
 class KeyboardApplication : Application() {
     /** Work that outlives a screen; lives as long as the process. */
     val appScope = CoroutineScope(SupervisorJob() + CoroutineExceptionHandler { _, e -> Log.e("Keyboard", "Background work failed: ${e.javaClass.simpleName}") })
+
+    override fun onCreate() {
+        super.onCreate()
+        // Android's enabled languages follow the user's list, whichever part of the app changes it (owner, 7 Dec 2026)
+        appScope.launch(Dispatchers.Main) {
+            Preferences(this@KeyboardApplication).settings.map { settings -> settings.languages.map { it.tag } }.distinctUntilChanged().collect { tags ->
+                EnabledSubtypes.sync(this@KeyboardApplication, tags)
+            }
+        }
+    }
 
     /** Backup and restore of the keyboard's settings (SPEC §16.2). */
     val backup: BackupManager by lazy { BackupManager(this) }

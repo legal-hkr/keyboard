@@ -20,8 +20,7 @@ object Fixtures {
         upper: Boolean = false,
         numberRow: Boolean = false,
         hints: Boolean = true,
-        languageKey: Boolean = true,
-    ) = PanelInput(kind, layout(layout), partner?.let { layout(it) }, field, upper, numberRow, hints, languageKey, Locale.ROOT, extras)
+    ) = PanelInput(kind, layout(layout), partner?.let { layout(it) }, field, upper, numberRow, hints, Locale.ROOT, extras)
 
     /** The default height's measures at 1 px per dp (SPEC §2.1, §3.1). */
     val METRICS = Metrics(rowPitch = 54f, sidePadding = 4f, topPadding = 4f, bottomPadding = 4f, gapX = 4f, gapY = 8f)

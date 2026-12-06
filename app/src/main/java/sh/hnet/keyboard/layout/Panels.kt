@@ -10,8 +10,8 @@ enum class KeyStyle { LETTER, FUNCTION, SPACE, ACTION, EMPTY }
 /** A label's size (SPEC §3.2, §3.8, §5): letters 24 dp, the number row 20, keypad digits 28, words such as `?123` 14. */
 enum class LabelSize { LETTER, NUMBER_ROW, KEYPAD, WORD }
 
-/** One choice in a long-press popup. [value] carries what the choice means beyond its text (the language list's keyboard index); [checked] marks the current one. */
-data class PopupCell(val text: String, val label: String = text, val value: Int = -1, val checked: Boolean = false)
+/** One choice in a long-press popup: what it types, and what it shows where that differs (a translated word, "@wait"). */
+data class PopupCell(val text: String, val label: String = text)
 
 /** A long-press popup's choices: [rows] from the key outwards (row 0 sits on the key), each row from the key toward the keyboard's center; the first cell of row 0 is preselected (SPEC §3.4). */
 data class Popup(val rows: List<List<PopupCell>>, val vertical: Boolean = false) {
@@ -67,7 +67,7 @@ data class PanelRow(val keys: List<Key>, val stretch: Boolean = false, val heigh
 enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD, EDITING }
 
 /**
- * What the keys area shows right now, everything the builder needs: the layout, the field, Shift, the settings that change keys (SPEC §3.4, §3.6, §3.8) and how many keyboards the language key cycles.
+ * What the keys area shows right now, everything the builder needs: the layout, the field, Shift, the settings that change keys (SPEC §3.4, §3.6, §3.8).
  */
 data class PanelInput(
     val kind: PanelKind,
@@ -78,8 +78,6 @@ data class PanelInput(
     val upper: Boolean,
     val numberRow: Boolean,
     val hints: Boolean,
-    /** More than one keyboard: the bottom row has the language key (SPEC §3.11). */
-    val languageKey: Boolean,
     val locale: Locale,
     /** The keypads and symbol pages, by name ("symbols", "number", …). */
     val extras: Map<String, LayoutSpec>,
@@ -241,14 +239,15 @@ object Panels {
     }
 
     /**
-     * The bottom row (SPEC §3.6): the home key (`?123` on letters, `ABC` elsewhere), the language key when there is more than one keyboard, `/` or `@` in URL and e-mail fields, the space bar, the period (the comma on hold) and the action key.
+     * The bottom row (SPEC §3.6): the home key (`?123` on letters, `ABC` elsewhere), the comma, `/` or `@` in URL and e-mail fields, the space bar, the period (the comma on hold) and the action key.
      */
     private fun bottomRow(input: PanelInput, next: () -> Int, home: KeyKind): PanelRow {
         val field = input.field
         val keys = mutableListOf<Key>()
         keys += Key(next(), home, label = if (home == KeyKind.SYMBOLS) "?123" else "ABC", width = 1.5f, style = KeyStyle.FUNCTION, labelSize = LabelSize.WORD, slides = home == KeyKind.SYMBOLS && !input.fromKeypad)
         var space = 5f
-        if (input.languageKey) keys += Key(next(), KeyKind.LANGUAGE, width = 1f, style = KeyStyle.FUNCTION) else space += 1f
+        // The comma where the language key was: the languages are switched by Android's own button (owner, 7 Dec 2026, as the system cycles them: a tap the one before, again the rest, a long press the list); Emoji takes this place while it's on (Stage 3)
+        keys += Key(next(), KeyKind.CHAR, ",", width = 1f)
         val extra = when {
             field.url -> "/"
             field.email -> "@"

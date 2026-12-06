@@ -52,7 +52,7 @@ class SplitTest {
         assertEquals(3f, leftSpace.width)
         assertEquals(2.5f, rightSpace.width)
         assertEquals(leftSpace.id, rightSpace.id)
-        assertEquals(listOf(KeyKind.SYMBOLS, KeyKind.LANGUAGE, KeyKind.SPACE), left.last().keys.map { it.kind })
+        assertEquals(listOf(KeyKind.SYMBOLS, KeyKind.CHAR, KeyKind.SPACE), left.last().keys.map { it.kind })
         assertEquals(listOf(KeyKind.SPACE, KeyKind.CHAR, KeyKind.ACTION), right.last().keys.map { it.kind })
     }
 

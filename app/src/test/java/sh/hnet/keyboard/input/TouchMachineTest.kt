@@ -34,12 +34,11 @@ class TouchMachineTest {
 
     private inner class Host : TouchHost {
         var shown: KeyGeometry = letters
-        var languages: Popup? = null
 
         override fun hit(x: Float, y: Float): KeyBox? = shown.hit(x, y)
 
         override fun popup(box: KeyBox): PopupLayout? {
-            val popup = if (box.key.kind == KeyKind.LANGUAGE) languages ?: return null else box.key.popup
+            val popup = box.key.popup
             if (popup.isEmpty) return null
             return PopupLayout.place(popup, box.visual, 360f, PopupMetrics(48f, 4f, 2f, 4f)) { 36f }
         }
@@ -242,19 +241,6 @@ class TouchMachineTest {
         val symbolsKey = key(KeyKind.SYMBOLS)
         machine.down(1, symbolsKey.touch.centerX, symbolsKey.touch.centerY, 0)
         assertEquals(listOf(Tap(symbolsKey), Released(symbolsKey)), machine.up(1, 50))
-    }
-
-    @Test
-    fun `the language key, a tap, or held its list`() {
-        val language = key(KeyKind.LANGUAGE)
-        machine.down(1, language.touch.centerX, language.touch.centerY, 0)
-        assertTrue(machine.tick(300).isEmpty())
-        assertEquals(listOf(Tap(language), Released(language)), machine.up(1, 400))
-        val english = PopupCell("English", value = 1)
-        host.languages = Popup(listOf(listOf(english), listOf(PopupCell("Polski", value = 0, checked = true))), vertical = true)
-        machine.down(2, language.touch.centerX, language.touch.centerY, 1000)
-        machine.tick(1300)
-        assertEquals(listOf(TouchEffect.Choose(language, english), PopupClosed, Released(language)), machine.up(2, 1400))
     }
 
     @Test

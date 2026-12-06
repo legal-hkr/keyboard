@@ -50,10 +50,10 @@ class GeometryTest {
     }
 
     @Test
-    fun `the space bar's left end is the space bar, not the language key (handoff review)`() {
+    fun `the space bar's left end is the space bar, not the comma (handoff review)`() {
         val space = kind(KeyKind.SPACE)
         assertEquals(KeyKind.SPACE, geometry.hit(space.touch.left + 2f, space.touch.centerY)?.key?.kind)
-        assertEquals(KeyKind.LANGUAGE, geometry.hit(space.touch.left - 2f, space.touch.centerY)?.key?.kind)
+        assertEquals(",", geometry.hit(space.touch.left - 2f, space.touch.centerY)?.key?.text)
     }
 
     @Test

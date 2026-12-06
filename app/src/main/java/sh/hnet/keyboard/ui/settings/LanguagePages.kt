@@ -129,7 +129,7 @@ private fun rememberRemoveLanguage(): (String) -> Unit {
 }
 
 /**
- * Languages and layouts (SPEC §16.2, Board 25): the user's languages in the language key's order, each with its layout and how it is typed; drag the handle to reorder, swipe a row away to remove it (Undo in the snackbar; the last one stays), tap it for its page. Add language offers the shipped languages not on the list. The Emoji and Remember-per-app switches join with their stages.
+ * Languages and layouts (SPEC §16.2, Board 25): the user's languages in their order, each with its layout and how it is typed; drag the handle to reorder, swipe a row away to remove it (Undo in the snackbar; the last one stays), tap it for its page. Add language offers the shipped languages not on the list. The Emoji and Remember-per-app switches join with their stages.
  */
 @Composable
 fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {

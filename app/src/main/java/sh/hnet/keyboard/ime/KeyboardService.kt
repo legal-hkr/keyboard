@@ -210,6 +210,12 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         }
         lifecycleScope.launch {
             preferences.settings.collect {
+                // Here too, at every new list: the app's attempt may have come before the keyboard was enabled in Android, and a first value read in a failure is the defaults (review)
+                val tags = it.languages.map { choice -> choice.tag }
+                if (tags != syncedTags) {
+                    syncedTags = tags
+                    EnabledSubtypes.sync(this@KeyboardService, tags)
+                }
                 controller.update(it)
                 // The list of languages may have changed (SPEC §3.11)
                 updateKeyboards()
@@ -302,6 +308,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         tellAndroid()
         controller.start(Field.of(info.inputType, info.imeOptions), info.initialSelStart, info.initialSelEnd, restarting)
     }
+
+    /** The list Android's enabled languages were last set to by this keyboard. */
+    private var syncedTags: List<String>? = null
 
     /** The language remembered for each app, as stored. */
     private var appLanguages: Map<String, String> = emptyMap()
@@ -404,7 +413,14 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     /** Android's own language switch (its keyboard picker): the keyboard of that language. */
     override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype) {
         super.onCurrentInputMethodSubtypeChanged(newSubtype)
-        controller.selectLanguage(tagOf(newSubtype))
+        val manager = getSystemService(InputMethodManager::class.java)
+        val tag = tagOf(newSubtype)
+        // A language Android has that the user's list hasn't (enabled in Android's own settings): the list stays the user's, Android's set back to it (review)
+        if (controller.keyboards.none { it.tag == tag }) EnabledSubtypes.sync(this, controller.settings.languages.map { it.tag })
+        // Android moved off a language no longer enabled (just removed from the list): not the user's choice for this app (review)
+        val current = subtypeOf(controller.keyboard.tag)
+        val forced = current != null && manager.getEnabledInputMethodSubtypeList(null, false).none { it == current }
+        controller.selectLanguage(tag, chosenByUser = !forced)
     }
 
     private val store get() = (application as KeyboardApplication).layouts

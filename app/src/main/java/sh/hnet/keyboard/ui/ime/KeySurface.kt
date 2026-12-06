@@ -273,7 +273,6 @@ private fun KeyContent(key: Key, look: KeyLook, color: Color) {
         KeyKind.DELETE -> KeyIcon(R.drawable.ic_backspace, color)
         KeyKind.ACTION -> KeyIcon(actionIcon(look.action), color)
         KeyKind.SPACE -> SpaceLabel(look, color)
-        KeyKind.LANGUAGE -> KeyIcon(R.drawable.ic_language, color)
         KeyKind.EMPTY -> Unit
         KeyKind.EDIT -> EditContent(key.text, color)
         else -> Box(Modifier.fillMaxSize()) {
@@ -405,15 +404,11 @@ private val KEY_WORD_SIZE = 18.dp
 /** A popup cell's word (a language's name, ".com"): the list's own size, not the keys'. */
 private val WORD_SIZE = 14.dp
 
-/** A key's icon (Shift, Delete, the action, the language key): larger than the SPEC's 24 dp, filling the key as the letters do (owner, 6 Dec 2026). */
+/** A key's icon (Shift, Delete, the action): larger than the SPEC's 24 dp, filling the key as the letters do (owner, 6 Dec 2026). */
 private val KEY_ICON_SIZE = 30.dp
 
 /** The corner hint and a phone key's letters. */
 private val SMALL_SIZE = 12.dp
-
-/** The language list's check mark and its distance from the name; their sum is the popup cell's extra width (`Measures.checkWidth`). */
-val CHECK_SIZE = 18.dp
-val CHECK_GAP = 8.dp
 
 /** A layout's label, or the app's string it names ("@pause"). */
 @Composable
@@ -450,7 +445,6 @@ private fun Modifier.keyDescription(key: Key, look: KeyLook): Modifier {
         KeyKind.DELETE -> stringResource(R.string.content_description_key_delete)
         KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> stringResource(R.string.content_description_key_symbols)
         KeyKind.LETTERS -> stringResource(R.string.content_description_key_letters)
-        KeyKind.LANGUAGE -> stringResource(R.string.content_description_key_language)
         KeyKind.ACTION -> stringResource(
             when (look.action) {
                 Action.ENTER -> R.string.content_description_action_enter
@@ -520,12 +514,6 @@ private fun PopupChoice(cell: PopupCell, selected: Boolean) {
         when {
             // The action key's new line (SPEC §3.7)
             cell.text == "\n" -> Icon(painterResource(R.drawable.ic_keyboard_return), contentDescription = stringResource(R.string.content_description_action_enter), tint = color, modifier = Modifier.size(24.dp))
-            // The language list's current keyboard (SPEC §3.11)
-            cell.checked -> Row(verticalAlignment = Alignment.CenterVertically) {
-                KeyText(cell.label, WORD_SIZE, color)
-                Spacer(Modifier.width(CHECK_GAP))
-                Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = color, modifier = Modifier.size(CHECK_SIZE))
-            }
             else -> {
                 val text = label(cell.label)
                 KeyText(text, if (text.codePointCount(0, text.length) > 1) WORD_SIZE else LETTER_SIZE, color)
@@ -550,7 +538,7 @@ private fun Floating(area: Area, modifier: Modifier = Modifier, content: @Compos
 
 private val BUBBLE_SHAPE = RoundedCornerShape(16.dp)
 
-/** How far the keys and the strip's buttons are faded: all the way while a popup is open (a long press's list, the language key's list), as Gboard does (owner, 6 Dec 2026); faded with M3's fast effects. */
+/** How far the keys and the strip's buttons are faded: all the way while a popup is open (a long press's list; owner, 6 Dec 2026); faded with M3's fast effects. */
 @Composable
 internal fun popupDim(controller: KeyboardController): Float {
     val dim by animateFloatAsState(if (controller.popup != null) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dim")

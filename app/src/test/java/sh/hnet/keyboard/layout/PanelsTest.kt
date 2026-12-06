@@ -33,7 +33,8 @@ class PanelsTest {
         assertEquals(4, rows.size)
         assertEquals("qwertyuiop", rows[0].keys.joinToString("") { it.text })
         assertTrue(rows[3].stretch)
-        assertEquals(listOf(KeyKind.SYMBOLS, KeyKind.LANGUAGE, KeyKind.SPACE, KeyKind.CHAR, KeyKind.ACTION), rows[3].keys.map { it.kind })
+        assertEquals(listOf(KeyKind.SYMBOLS, KeyKind.CHAR, KeyKind.SPACE, KeyKind.CHAR, KeyKind.ACTION), rows[3].keys.map { it.kind })
+        assertEquals(",", rows[3].keys[1].text)
         assertEquals(listOf(1.5f, 1f, 5f, 1f, 1.5f), rows[3].keys.map { it.width })
     }
 
@@ -131,10 +132,10 @@ class PanelsTest {
     }
 
     @Test
-    fun `one keyboard, no language key, the space bar takes its pitch`() {
-        val bottom = Panels.build(Fixtures.input(languageKey = false)).last().keys
-        assertEquals(listOf(KeyKind.SYMBOLS, KeyKind.SPACE, KeyKind.CHAR, KeyKind.ACTION), bottom.map { it.kind })
-        assertEquals(6f, bottom[1].width)
+    fun `the comma stands where the language key was, the languages switched by Android (owner, 7 Dec 2026)`() {
+        val bottom = Panels.build(Fixtures.input()).last().keys
+        assertEquals(listOf(",", " ", "."), bottom.filter { it.kind == KeyKind.CHAR || it.kind == KeyKind.SPACE }.map { it.text })
+        assertEquals(5f, bottom[2].width)
     }
 
     @Test
