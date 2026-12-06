@@ -40,6 +40,7 @@ import sh.hnet.keyboard.layout.PanelRow
 import sh.hnet.keyboard.layout.Panels
 import sh.hnet.keyboard.layout.Popup
 import sh.hnet.keyboard.layout.PopupCell
+import sh.hnet.keyboard.learn.UserWords
 import sh.hnet.keyboard.suggest.SuggestOptions
 import sh.hnet.keyboard.suggest.Suggester
 import sh.hnet.keyboard.suggest.Suggestion
@@ -264,6 +265,16 @@ class KeyboardController(
     /** Runs a suggestion request and hands its result back on this controller's thread: the keyboard computes off the main thread, the tests at once. */
     var schedule: (compute: () -> Suggestions, deliver: (Suggestions) -> Unit) -> Unit = { compute, deliver -> deliver(compute()) }
 
+    /** The user's words, where the keyboard learns (SPEC §6.4); null until they're read (after the first unlock). Set by the keyboard service. */
+    var userWords: UserWords? = null
+
+    /** A learned word the strip asks to forget (a long press on it, SPEC §6.5); null while it doesn't. */
+    var removing: String? by mutableStateOf(null)
+        private set
+
+    /** A word typed as is and not yet followed by another: its use counts once the next word is finished with it still there (SPEC §6.4). */
+    private var pendingUse: Pair<String, String>? = null
+
     /** The word being typed, shown underlined as the field's composing text; empty between words. */
     private var composing = ""
 
@@ -295,6 +306,8 @@ class KeyboardController(
     fun start(field: Field, selectionStart: Int, selectionEnd: Int, restarting: Boolean = false) {
         // A field (re)started: whatever was composing is its app's now, and no report is one of the last field's edits
         expected.clear()
+        pendingUse = null
+        removing = null
         composing = ""
         suggestions = Suggestions.NONE
         undo = null
@@ -605,6 +618,7 @@ class KeyboardController(
         val typed = if (box.key.cased) Casing.apply(text, shift.upper, keyboard.locale) else text
         undo = null
         toolsShown = false
+        removing = null
         val picked = autoSpace
         autoSpace = false
         if (composes(typed)) {
@@ -817,12 +831,22 @@ class KeyboardController(
         // Suggestions for an earlier form of the word aren't put in place of this one (review)
         if (composing.isEmpty() || suggestions.typed != composing) return
         val word = slot.word
+        // The word before counts as kept, as when this one ends with a space (review)
+        confirmUse(composing)
+        // Its learnable form from the text as it is now, before it changes (a capital from the sentence's start; review)
+        val learnable = if (slot.kind == Suggestion.Kind.TYPED) learnable(word, textBefore(composing)) else null
         target.batch {
             target.commit(word)
             advance(word.length - composing.length)
             write(" ")
         }
-        if (slot.kind == Suggestion.Kind.TYPED) rejected += word.lowercase(keyboard.locale)
+        if (slot.kind == Suggestion.Kind.TYPED) {
+            rejected += word.lowercase(keyboard.locale)
+            learnable?.let { userWords?.learn(it, keyboard.tag, clock()) }
+        } else {
+            used(word)
+        }
+        pendingUse = null
         composing = ""
         suggestions = Suggestions.NONE
         autoSpace = true
@@ -873,17 +897,76 @@ class KeyboardController(
     /** Ends the word being typed: the correction in its place when [autocorrect] and the keyboard is confident, else the word as typed. The word and its correction when one was made. */
     private fun endWord(autocorrect: Boolean): Pair<String, String>? {
         val word = composing
+        confirmUse(word)
         composing = ""
         suggestions = Suggestions.NONE
         val correction = if (autocorrect && word.lowercase(keyboard.locale) !in rejected) correctionFor(word) else null
         return if (correction != null && correction != word) {
             target.commit(correction)
             advance(correction.length - word.length)
+            used(correction)
             word to correction
         } else {
             target.finishComposing()
+            // Kept as typed: a use, once the next word shows it stayed
+            pendingUse = learnable(word, textBefore(word))?.let { it to keyboard.tag }
             null
         }
+    }
+
+    /** The text before [word] (at the cursor), for the sentence's start. */
+    private fun textBefore(word: String): String? = target.before(WORD_CONTEXT)?.toString()?.removeSuffix(word)
+
+    /** A learned word put in from the strip or by a correction: a use, so it stays and rises (review). */
+    private fun used(word: String) {
+        val words = userWords ?: return
+        if (learning && words.isLearned(word, keyboard.tag)) words.use(word, keyboard.tag, clock())
+    }
+
+    /** Learning is on here: not in a password or a field that asks for none, not before the first unlock, and the user's words are read (SPEC §11). */
+    private val learning: Boolean get() = userWords != null && this.field.privacy == Privacy.NONE && !locked && this.field.composes
+
+    /** [word] as the user's words keep it, where it's learnable: not a dictionary's word; a capital only where it belongs to it (not one from the sentence's start: [before] is the text before the word). Capitals for every word (a name field) are the words' own (review). */
+    private fun learnable(word: String, before: String?): String? {
+        if (!learning || word.isEmpty()) return null
+        val suggester = suggesterFor(keyboard) ?: return null
+        if (suggester.isWord(word, learned = false)) return null
+        val sentenceStart = TextRules.capitalize(before, field.copy(capWords = false, capCharacters = false), true)
+        val capitalOnly = word.first().isUpperCase() && word.drop(1).none { it.isUpperCase() }
+        return if (sentenceStart && capitalOnly) word.lowercase(keyboard.locale) else word
+    }
+
+    /** The word typed before [current] is still there before it: its use counts (SPEC §6.4: kept, not deleted before the next word is finished). */
+    private fun confirmUse(current: String) {
+        val (pending, language) = pendingUse ?: return
+        pendingUse = null
+        val words = userWords ?: return
+        if (!learning) return
+        val before = target.before(WORD_CONTEXT)?.toString()?.removeSuffix(current) ?: return
+        val kept = Regex("(^|[^\\p{L}\\p{N}'’])" + Regex.escape(pending) + "[^\\p{L}\\p{N}]+$", RegexOption.IGNORE_CASE).containsMatchIn(before)
+        // In the language it was typed in (review)
+        if (kept) words.use(pending, language, clock())
+    }
+
+
+    /** A long press on a slot (SPEC §6.5): a learned word's offer to forget it; a dictionary's word, nothing. */
+    fun askRemove(slot: Suggestion) {
+        if (!slot.learned || !learning) return
+        feedback.longPress()
+        removing = slot.word
+    }
+
+    /** The strip's Remove: the word forgotten in every language of this keyboard, the suggestions again. */
+    fun confirmRemove() {
+        val word = removing ?: return
+        removing = null
+        val words = userWords ?: return
+        for (tag in listOfNotNull(keyboard.tag, keyboard.partner?.tag)) words.remove(word, tag)
+        if (composing.isNotEmpty()) requestSuggestions()
+    }
+
+    fun cancelRemove() {
+        removing = null
     }
 
     /** The word being typed left as typed (the cursor moved, another field, a command). */
@@ -906,7 +989,7 @@ class KeyboardController(
         }
     }
 
-    private fun suggestOptions(): SuggestOptions? = if (field.composes) SuggestOptions(autocorrect = !field.url && !field.email) else null
+    private fun suggestOptions(): SuggestOptions? = if (field.composes) SuggestOptions(autocorrect = !field.url && !field.email, learned = learning) else null
 
     /** The undo offer taken: the correction and what followed it replaced by the typed word and the same; true when the text still ended so. */
     private fun revert(): Boolean {
@@ -915,12 +998,15 @@ class KeyboardController(
         val replaced = offer.corrected + offer.separator
         val before = target.before(replaced.length)?.toString()
         if (before != replaced) return false
+        // Its learnable form from the text before the correction (a capital from the sentence's start; review)
+        val learnable = learnable(offer.original, target.before(WORD_CONTEXT)?.toString()?.removeSuffix(replaced))
         target.batch {
             target.deleteBefore(replaced.length)
             target.commit(offer.original + offer.separator)
         }
         advance(offer.original.length - offer.corrected.length)
         rejected += offer.original.lowercase(keyboard.locale)
+        learnable?.let { userWords?.learn(it, keyboard.tag, clock()) }
         return true
     }
 
@@ -950,6 +1036,12 @@ class KeyboardController(
         lastSpace = null
         undo = null
         autoSpace = false
+        // A word ended by Enter (a message sent, a line ended) is kept as typed: its use counts at once, no next word will show it (review)
+        if (composing.isNotEmpty()) {
+            confirmUse(composing)
+            learnable(composing, textBefore(composing))?.let { userWords?.use(it, keyboard.tag, clock()) }
+            pendingUse = null
+        }
         finishWord()
         when {
             field.raw -> target.key(KeyEvent.KEYCODE_ENTER)

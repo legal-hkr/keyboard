@@ -1179,6 +1179,128 @@ class KeyboardControllerTest {
         assertEquals(-1, field.composingStart)
     }
 
+    // Learning (stage 2d-1)
+
+    private val words = sh.hnet.keyboard.learn.UserWords()
+
+    private fun learning(inputType: Int = InputType.TYPE_CLASS_TEXT) {
+        val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(SuggestFixtures.polish), java.util.Locale.forLanguageTag("pl"), words)
+        controller.suggesterFor = { suggester }
+        controller.userWords = words
+        start(inputType)
+    }
+
+    @Test
+    fun `a word not in the dictionary is learned on its second kept use (owner, 6 Dec 2026)`() {
+        learning()
+        type("qqjjxx ala ")
+        assertFalse(words.isLearned("qqjjxx", "pl"))
+        type("qqjjxx ala ")
+        assertTrue(words.isLearned("qqjjxx", "pl"))
+        // Learned: offered, kept, removable
+        type("qqjjx")
+        assertTrue(listOfNotNull(controller.suggestions.left, controller.suggestions.right).any { it.word == "qqjjxx" && it.learned })
+    }
+
+    @Test
+    fun `a word deleted before the next is finished doesn't count`() {
+        learning()
+        type("qqjjxx ")
+        repeat(5) { tap(box(KeyKind.DELETE)) }
+        type("ala ")
+        type("qqjjxx ala ")
+        assertFalse(words.isLearned("qqjjxx", "pl"))
+    }
+
+    @Test
+    fun `an undone correction and the typed word picked are learned at once`() {
+        learning()
+        type("zolw ")
+        tap(box(KeyKind.DELETE))
+        assertTrue(words.isLearned("zolw", "pl"))
+        type("qwr")
+        controller.pick(Suggestion("qwr", Suggestion.Kind.TYPED))
+        assertTrue(words.isLearned("qwr", "pl"))
+    }
+
+    @Test
+    fun `nothing is learned in a password, a no-learning field or before the first unlock (SPEC 11)`() {
+        learning(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        type("qqjjxx ala qqjjxx ala ")
+        controller.start(Field.of(InputType.TYPE_CLASS_TEXT, EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING), field.start, field.end)
+        type("qqjjxx ala qqjjxx ala ")
+        controller.locked = true
+        controller.start(Field.of(InputType.TYPE_CLASS_TEXT, 0), field.start, field.end)
+        type("qqjjxx ala qqjjxx ala ")
+        assertFalse(words.isLearned("qqjjxx", "pl"))
+    }
+
+    @Test
+    fun `a learned word's long press asks to forget it, a dictionary's word's does nothing (SPEC 6-5)`() {
+        learning()
+        words.learn("qqjjxx", "pl", 0)
+        type("qqjjx")
+        val learned = listOfNotNull(controller.suggestions.left, controller.suggestions.right).first { it.word == "qqjjxx" }
+        controller.askRemove(Suggestion("kot", Suggestion.Kind.ALTERNATIVE))
+        assertNull(controller.removing)
+        controller.askRemove(learned)
+        assertEquals("qqjjxx", controller.removing)
+        controller.cancelRemove()
+        assertTrue(words.isLearned("qqjjxx", "pl"))
+        controller.askRemove(learned)
+        controller.confirmRemove()
+        assertFalse(words.isLearned("qqjjxx", "pl"))
+        assertNull(controller.removing)
+        assertTrue(listOfNotNull(controller.suggestions.left, controller.suggestions.middle, controller.suggestions.right).none { it.word == "qqjjxx" })
+    }
+
+    @Test
+    fun `a capital from the sentence's start isn't learned, one in the middle is`() {
+        learning(TEXT)
+        type("Qqjjxx ala ")
+        type("qqjjxx ala ")
+        assertEquals("qqjjxx", words.learned("pl").single().word)
+        // Shift in the middle of a sentence: the capital is the word's (picked as typed: learned at once, nothing corrected)
+        tap(box(KeyKind.SHIFT))
+        type("ppvvmm")
+        controller.pick(Suggestion("Ppvvmm", Suggestion.Kind.TYPED))
+        assertTrue(words.learned("pl").any { it.word == "Ppvvmm" })
+    }
+
+    @Test
+    fun `the next word picked from the strip counts the one before as kept (review)`() {
+        learning()
+        repeat(2) {
+            type("qqjjxx ")
+            type("al")
+            controller.pick(Suggestion("ala", Suggestion.Kind.ALTERNATIVE))
+        }
+        assertTrue(words.isLearned("qqjjxx", "pl"))
+    }
+
+    @Test
+    fun `a word ended by Enter is a kept use at once (review)`() {
+        learning(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE)
+        type("qqjjxx")
+        tap(box(KeyKind.ACTION))
+        type("qqjjxx")
+        tap(box(KeyKind.ACTION))
+        assertTrue(words.isLearned("qqjjxx", "pl"))
+    }
+
+    @Test
+    fun `an undone correction at a sentence's start is learned without its capital, a name field keeps it (review)`() {
+        learning(TEXT)
+        type("zolw ")
+        tap(box(KeyKind.DELETE))
+        assertTrue(words.learned("pl").any { it.word == "zolw" })
+        val names = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        learning(names)
+        type("qqvvzz")
+        controller.pick(Suggestion("Qqvvzz", Suggestion.Kind.TYPED))
+        assertTrue(words.learned("pl").any { it.word == "Qqvvzz" })
+    }
+
     private companion object {
         const val TEXT = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 

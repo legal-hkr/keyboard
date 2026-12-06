@@ -1,6 +1,7 @@
 package sh.hnet.keyboard.ui.ime
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,13 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,9 +30,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.text.htmlEncode
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.suggest.Suggestion
@@ -42,6 +50,11 @@ fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: Float) {
     val undo = controller.undo
     // Right after a correction, before the next word: only the offer to undo it
     val slots = if (undo != null && suggestions.middle == null) listOf(Suggestion(undo.original, Suggestion.Kind.TYPED), null, null) else listOf(suggestions.left, suggestions.middle, suggestions.right)
+    // A learned word's long press: the strip asks before forgetting it (SPEC §6.5; inline: a dialog from a keyboard sits over the app and loses the field)
+    controller.removing?.let { word ->
+        RemoveQuestion(word, height, dim, onCancel = controller::cancelRemove, onRemove = controller::confirmRemove)
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
         verticalAlignment = Alignment.CenterVertically,
@@ -62,7 +75,7 @@ fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: Float) {
                     }
                 }
                 // As tall as the tools button, not the strip (owner, 6 Dec 2026)
-                Slot(slot, undo = index == 0 && undo != null && slot?.word == undo.original, onPick = controller::pick, modifier = Modifier.weight(1f).height(SLOT_HEIGHT))
+                Slot(slot, undo = index == 0 && undo != null && slot?.word == undo.original, onPick = controller::pick, onHold = controller::askRemove, modifier = Modifier.weight(1f).height(SLOT_HEIGHT))
             }
         }
     }
@@ -70,7 +83,7 @@ fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: Float) {
 
 /** One slot: its word on a round touch target; the correction in a pill on `surface-bright` (SPEC §6.2), the undo offer with its icon (§6.3). */
 @Composable
-private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit, modifier: Modifier) {
+private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit, onHold: (Suggestion) -> Unit, modifier: Modifier) {
     if (slot == null) {
         Spacer(modifier)
         return
@@ -81,7 +94,8 @@ private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit,
             // Its highlight clear of the lines between the slots (owner, 6 Dec 2026)
             .padding(horizontal = SLOT_GAP)
             .clip(CircleShape)
-            .clickable { onPick(slot) }
+            // A long press only where there's something to forget (a learned word); a dictionary's word: nothing, no vibration (SPEC §6.5)
+            .combinedClickable(onLongClick = if (slot.learned) ({ onHold(slot) }) else null) { onPick(slot) }
             .then(if (undo) Modifier.semantics { contentDescription = undoLabel } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -103,7 +117,24 @@ private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit,
     }
 }
 
+/** "Remove word from learned words?" with Cancel and Remove (SPEC §6.5: one line, the card pair's buttons). */
+@Composable
+private fun RemoveQuestion(word: String, height: Dp, dim: Float, onCancel: () -> Unit, onRemove: () -> Unit) {
+    val question = stringResource(R.string.msg_remove_learned_word)
+    val text = remember(question, word) { AnnotatedString.fromHtml(question.format(word.htmlEncode())) }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 12.dp).dimmed(dim),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        OutlinedButton(onClick = onCancel, modifier = Modifier.height(BUTTON_HEIGHT), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.button_cancel)) }
+        FilledTonalButton(onClick = onRemove, modifier = Modifier.height(BUTTON_HEIGHT), contentPadding = ButtonDefaults.SmallContentPadding) { Text(stringResource(R.string.label_remove)) }
+    }
+}
+
 private val PILL_HEIGHT = 36.dp
+private val BUTTON_HEIGHT = 40.dp
 private val SLOT_HEIGHT = 40.dp
 private val SLOT_GAP = 4.dp
 private val DIVIDER_WIDTH = 1.dp

@@ -6,9 +6,10 @@ import kotlin.math.roundToInt
 import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.dictionary.DictionaryFormatException
 import sh.hnet.keyboard.dictionary.Folding
+import sh.hnet.keyboard.learn.UserWords
 
-/** One of the strip's three slots (SPEC §6.2): a word and what it is to the typed one. */
-data class Suggestion(val word: String, val kind: Kind) {
+/** One of the strip's three slots (SPEC §6.2): a word and what it is to the typed one; [learned] where it's one of the user's words and no dictionary's (a long press offers to forget it, SPEC §6.5). */
+data class Suggestion(val word: String, val kind: Kind, val learned: Boolean = false) {
     enum class Kind {
         /** The word exactly as typed, to keep it. */
         TYPED,
@@ -35,6 +36,7 @@ data class Suggestions(val typed: String, val left: Suggestion?, val middle: Sug
 /** A dictionary the suggester searches: its language ("pl"), the trie and the keys' neighbors of its layout. */
 class Source(val language: String, val dictionary: BinaryDictionary, proximity: Proximity) {
     internal val search = TrieSearch(dictionary, proximity)
+    internal val measure = Measure(proximity)
 }
 
 /** The settings that change the suggestions (SPEC §16.2, Typing; stored with the Settings pages, 2e). */
@@ -43,6 +45,8 @@ data class SuggestOptions(
     val autocorrect: Boolean = true,
     /** A word typed without its Polish letters is corrected when that's unambiguous (SPEC §6.7); off, only suggested. */
     val addDiacritics: Boolean = true,
+    /** The user's learned words are offered and taken as words; not in a field that asks for no learning, nor before the first unlock (SPEC §11). */
+    val learned: Boolean = true,
 )
 
 /**
@@ -54,7 +58,7 @@ data class SuggestOptions(
  * - A typo is corrected when the best candidate is a whole word within the typed word's length's budget and the dictionary's whitelist (AOSP's "ill" → "I'll") always is.
  * - Capitals as typed carry over: a first capital, or all of them; a dictionary word's own capitals stay ("Warszawa").
  */
-class Suggester(private val sources: List<Source>, private val locale: Locale) {
+class Suggester(private val sources: List<Source>, private val locale: Locale, private val userWords: UserWords? = null) {
     /** The suggestions for [typed] after [previous] (the sentence's completed words, the last one last), with [options]. */
     fun suggest(typed: String, previous: List<String> = emptyList(), options: SuggestOptions = SuggestOptions()): Suggestions {
         if (typed.isEmpty() || sources.isEmpty()) return Suggestions.NONE
@@ -81,10 +85,23 @@ class Suggester(private val sources: List<Source>, private val locale: Locale) {
                 val known = scored[candidate.word]
                 if (known == null || known.score < score) scored[candidate.word] = Scored(candidate, score)
             }
+            // The user's learned words of this language, measured one by one (a few thousand at most)
+            if (options.learned && userWords != null) {
+                val letters = typed.codePoints().map { Character.toLowerCase(it) }.toArray()
+                val folded = IntArray(letters.size) { Folding.fold(letters[it]) }
+                for (word in userWords.learned(source.language)) {
+                    val candidate = source.measure.candidate(word.word, UserWords.frequencyOf(word), letters, folded, budget, completions = letters.size >= 2) ?: continue
+                    // A dictionary's own word stays the dictionary's (nothing to forget)
+                    val learned = candidate.copy(learned = sources.none { it.knows(word.word, word.word.lowercase(locale)) })
+                    val score = learned.frequency - learned.cost + bonus
+                    val known = scored[learned.word]
+                    if (known == null || known.score < score) scored[learned.word] = Scored(learned, score)
+                }
+            }
         }
         val ranked = scored.values.sortedByDescending { it.score }
 
-        val valid = isWord(typed)
+        val valid = isWord(typed, options.learned)
         val lower = typed.lowercase(locale)
         // A dictionary's whitelist ("ill" → "I'll") even for its own word, but not for another dictionary's word: English's "i" → "I" leaves Polish "i" alone (review)
         val whitelisted = sources.firstNotNullOfOrNull { source ->
@@ -99,23 +116,27 @@ class Suggester(private val sources: List<Source>, private val locale: Locale) {
         // Possibly offensive words only where the typed word is one of their forms (review)
         val folded = Folding.fold(typed)
         val shown = ranked.filter { !it.candidate.possiblyOffensive || Folding.fold(it.candidate.word) == folded }
-            .map { casing.apply(it.candidate.word, locale) }.filter { it != typed }.distinct()
+            .map { casing.apply(it.candidate.word, locale) to it.candidate.learned }.filter { it.first != typed }.distinctBy { it.first }
+        val learnedWords = shown.filter { it.second }.map { it.first }.toSet()
+        fun alternative(word: String) = Suggestion(word, Suggestion.Kind.ALTERNATIVE, word in learnedWords)
+        // The typed word is removable where it's one of the user's words only
+        val typedLearned = options.learned && userWords != null && sources.any { userWords.isLearned(typed, it.language) } && sources.none { it.knows(typed, lower) }
 
         return if (correction != null) {
             // The pill only where space changes the word ("I" typed is no correction to "I")
             val fixed = correction
             Suggestions(
                 typed,
-                left = Suggestion(typed, Suggestion.Kind.TYPED),
-                middle = Suggestion(fixed, Suggestion.Kind.CORRECTION),
-                right = shown.firstOrNull { it != fixed }?.let { Suggestion(it, Suggestion.Kind.ALTERNATIVE) },
+                left = Suggestion(typed, Suggestion.Kind.TYPED, typedLearned),
+                middle = Suggestion(fixed, Suggestion.Kind.CORRECTION, fixed in learnedWords),
+                right = shown.firstOrNull { it.first != fixed }?.let { alternative(it.first) },
             )
         } else {
             Suggestions(
                 typed,
-                left = shown.getOrNull(0)?.let { Suggestion(it, Suggestion.Kind.ALTERNATIVE) },
-                middle = Suggestion(typed, Suggestion.Kind.TYPED),
-                right = shown.getOrNull(1)?.let { Suggestion(it, Suggestion.Kind.ALTERNATIVE) },
+                left = shown.getOrNull(0)?.let { alternative(it.first) },
+                middle = Suggestion(typed, Suggestion.Kind.TYPED, typedLearned),
+                right = shown.getOrNull(1)?.let { alternative(it.first) },
             )
         }
     }
@@ -150,10 +171,10 @@ class Suggester(private val sources: List<Source>, private val locale: Locale) {
         return best.candidate.word
     }
 
-    /** [text] is a word of one of the dictionaries as typed, in lower case (a capital from Shift or automatic capitals), or as typed in capitals (all of them). */
-    fun isWord(text: String): Boolean {
+    /** [text] is a word of one of the dictionaries as typed, in lower case (a capital from Shift or automatic capitals), or as typed in capitals (all of them); or, with [learned], one of the user's learned words. */
+    fun isWord(text: String, learned: Boolean = true): Boolean {
         val lower = text.lowercase(locale)
-        return sources.any { it.knows(text, lower) }
+        return sources.any { it.knows(text, lower) || (learned && userWords?.isLearned(text, it.language) == true) }
     }
 
     /** This dictionary has [text] as a word (not one of AOSP's "not a word" entries): as typed, in lower case ([lower]), or in capitals as a capitalized word. */

@@ -138,6 +138,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             unlocked.value = true
             controller.locked = false
             stopWatchingUnlock()
+            readUserWords()
         }
     }
 
@@ -207,6 +208,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
                 stopWatchingUnlock()
             }
         }
+        if (unlocked.value) readUserWords()
         // The keyboard's ground continues under the system's navigation area (SPEC §2.1); Compose pads by its inset
         window.window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
         followTheme()
@@ -227,6 +229,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     override fun onWindowHidden() {
         super.onWindowHidden()
+        saveUserWords()
         controller.finish()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
     }
@@ -296,6 +299,43 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     private val store get() = (application as KeyboardApplication).layouts
 
+    private val app get() = application as KeyboardApplication
+
+    /** The user's words' changes as last saved. */
+    private var savedChanges = -1L
+
+    /** Reads the user's words once the phone is unlocked (their file is in credential-encrypted storage), off the main thread; the keyboard learns from then on (SPEC §11). */
+    private fun readUserWords() {
+        if (controller.userWords != null) return
+        app.storeThread.execute {
+            val words = app.userWordsStore.read()
+            mainThread.post {
+                // A file that can't be read: no learning this time, and nothing saved over it (review)
+                if (words == null) return@post
+                // Read once per process: the app's pages may have read them already
+                if (app.userWords.changes == 0L) app.userWords.replace(words)
+                savedChanges = app.userWords.changes
+                controller.userWords = app.userWords
+            }
+        }
+    }
+
+    /** Saves the user's words where they changed since the last save, off the main thread. */
+    private fun saveUserWords() {
+        if (controller.userWords == null) return
+        val changes = app.userWords.changes
+        if (changes == savedChanges) return
+        savedChanges = changes
+        val words = app.userWords.all()
+        app.storeThread.execute {
+            if (!app.userWordsStore.write(words)) {
+                Log.e(TAG, "Learned words can't be saved")
+                // Tried again at the next hide (review)
+                mainThread.post { if (savedChanges == changes) savedChanges = -1 }
+            }
+        }
+    }
+
     private val suggestThread = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
     private val requests = AtomicLong()
@@ -311,7 +351,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             val file = store.index.languages.firstOrNull { it.tag == typed.tag }?.dictionary ?: return@mapNotNull null
             (application as KeyboardApplication).dictionaries.open(file)?.let { Source(typed.tag, it, proximity) }
         }
-        if (sources.isEmpty()) null else Suggester(sources, keyboard.locale)
+        if (sources.isEmpty()) null else Suggester(sources, keyboard.locale, app.userWords)
     }
 
     /** This input method's id as Android knows it. */
@@ -426,6 +466,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     }
 
     override fun onDestroy() {
+        saveUserWords()
+        // The suggestions' requests go with the service; the save runs on the process's store thread
         suggestThread.shutdownNow()
         stopWatchingUnlock()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)

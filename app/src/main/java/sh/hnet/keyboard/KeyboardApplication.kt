@@ -2,11 +2,15 @@ package sh.hnet.keyboard
 
 import android.app.Application
 import android.util.Log
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import sh.hnet.keyboard.backup.BackupManager
 import sh.hnet.keyboard.dictionary.BundledDictionaries
+import sh.hnet.keyboard.learn.UserWords
+import sh.hnet.keyboard.learn.UserWordsStore
 import sh.hnet.keyboard.layout.LayoutStore
 
 /**
@@ -24,4 +28,13 @@ class KeyboardApplication : Application() {
 
     /** The bundled dictionaries, mapped once for the process (the keyboard's suggestions, Stage 2). */
     val dictionaries: BundledDictionaries by lazy { BundledDictionaries(assets) }
+
+    /** The user's words, one set for the keyboard and the app's pages; empty until read after the first unlock (the keyboard service reads them). */
+    val userWords = UserWords()
+
+    /** Where the user's words are kept (credential-encrypted storage: only after the first unlock). */
+    val userWordsStore: UserWordsStore by lazy { UserWordsStore(this) }
+
+    /** The thread that reads and writes the user's words, one for the process: a keyboard service ended and started again never writes alongside the last one (review). */
+    val storeThread: ExecutorService = Executors.newSingleThreadExecutor()
 }

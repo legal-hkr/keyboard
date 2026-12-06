@@ -15,6 +15,8 @@ data class Candidate(
     val possiblyOffensive: Boolean = false,
     /** What the typed letters themselves cost: the whole [cost] of a whole word, a completion's cost before its added letters (0: the typed word begins the candidate exactly). */
     val typedCost: Int = cost,
+    /** One of the user's learned words, no dictionary's. */
+    val learned: Boolean = false,
 )
 
 /**
@@ -55,7 +57,9 @@ object Costs {
 /**
  * Searches a dictionary's trie for the words close to a typed one (SPEC §6.2): a weighted Damerau–Levenshtein distance computed a row per letter down the trie ([Costs], neighbors by [Proximity], diacritics and capitals by [Folding]), pruned where every alignment is already over the budget, so only the branches near the typed word are read. Capitals cost nothing here; the suggester decides what they mean.
  */
-class TrieSearch(private val dictionary: BinaryDictionary, private val proximity: Proximity) {
+class TrieSearch(private val dictionary: BinaryDictionary, proximity: Proximity) {
+    private val measure = Measure(proximity)
+
     /**
      * The best [limit] candidates for [typed] (cheapest first among equals, by frequency less cost) within [budget] of edits; completions when [completions] and [typed] has at least two letters.
      */
@@ -89,7 +93,7 @@ class TrieSearch(private val dictionary: BinaryDictionary, private val proximity
                 val mark = word.length
                 for (codePoint in node.codePoints) {
                     if (truncated) return
-                    val next = nextRow(row, before, last, codePoint, letters, folded)
+                    val next = measure.nextRow(row, before, last, codePoint, letters, folded)
                     word.appendCodePoint(codePoint)
                     level++
                     before = row
@@ -131,8 +135,47 @@ class TrieSearch(private val dictionary: BinaryDictionary, private val proximity
         return found.values.sortedWith(compareByDescending<Candidate> { it.frequency - it.cost }.thenBy { it.cost }).take(limit)
     }
 
+    private companion object {
+        /** A search reads at most this many nodes: the budget prunes well before (a guard against a pathological file). */
+        const val MAX_NODES = 400_000
+    }
+}
+
+/**
+ * The distance between a typed word and a word, a row a letter ([Costs]; [TrieSearch] shares its rows down the trie): for words not in a trie, the learned ones (a few thousand at most, measured one by one).
+ */
+class Measure(private val proximity: Proximity) {
+    /** [word] as a candidate for [typed] (lower case typed letters: [letters], their search forms: [folded]) within [budget], a completion where [completions]; null when it's farther. */
+    fun candidate(word: String, frequency: Int, letters: IntArray, folded: IntArray, budget: Int, completions: Boolean): Candidate? {
+        var row = IntArray(letters.size + 1) { it * Costs.EXTRA }
+        var before: IntArray? = null
+        var last = -1
+        var best = row[letters.size]
+        var bestDepth = 0
+        var level = 0
+        for (codePoint in word.codePoints().toArray()) {
+            val next = nextRow(row, before, last, codePoint, letters, folded)
+            before = row
+            row = next
+            last = Character.toLowerCase(codePoint)
+            level++
+            if (row[letters.size] < best) {
+                best = row[letters.size]
+                bestDepth = level
+            }
+            val editsAlive = row.min() <= budget || before.min() + Costs.SWAP <= budget
+            val completionAlive = completions && best <= budget && level - bestDepth <= Costs.MAX_COMPLETION_LETTERS
+            if (!editsAlive && !completionAlive) return null
+        }
+        val exact = row[letters.size]
+        val completed = if (completions && level > bestDepth) best + (level - bestDepth) * Costs.COMPLETION else Int.MAX_VALUE
+        val cost = minOf(exact, completed)
+        if (cost > budget + (if (completed < exact) Costs.MAX_COMPLETION_LETTERS * Costs.COMPLETION else 0)) return null
+        return Candidate(word, frequency, cost, completed < exact, typedCost = if (completed < exact) best else exact)
+    }
+
     /** The next row of the distance for the trie's letter [codePoint], from the row before ([row]) and the one before that ([before], for a swap with [last]). */
-    private fun nextRow(row: IntArray, before: IntArray?, last: Int, codePoint: Int, letters: IntArray, folded: IntArray): IntArray {
+    internal fun nextRow(row: IntArray, before: IntArray?, last: Int, codePoint: Int, letters: IntArray, folded: IntArray): IntArray {
         val lower = Character.toLowerCase(codePoint)
         val fold = Folding.fold(lower)
         val next = IntArray(row.size)
@@ -160,8 +203,4 @@ class TrieSearch(private val dictionary: BinaryDictionary, private val proximity
         else -> Costs.SUBSTITUTION
     }
 
-    private companion object {
-        /** A search reads at most this many nodes: the budget prunes well before (a guard against a pathological file). */
-        const val MAX_NODES = 400_000
-    }
 }

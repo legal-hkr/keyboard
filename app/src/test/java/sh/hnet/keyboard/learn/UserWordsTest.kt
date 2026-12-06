@@ -1,0 +1,77 @@
+package sh.hnet.keyboard.learn
+
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import sh.hnet.keyboard.suggest.SuggestFixtures
+import sh.hnet.keyboard.suggest.SuggestOptions
+import sh.hnet.keyboard.suggest.Suggester
+import sh.hnet.keyboard.suggest.Suggestion
+
+/** Learning (SPEC §6.4, owner's choices of 6 Dec 2026) and the learned words in the suggestions. */
+class UserWordsTest {
+    @Test
+    fun `a word is learned on its second kept use, or at once`() {
+        val words = UserWords()
+        assertFalse(words.use("zolwik", "pl", 1))
+        assertFalse(words.isLearned("zolwik", "pl"))
+        assertTrue(words.use("zolwik", "pl", 2))
+        assertTrue(words.isLearned("Zolwik", "pl"))
+        // Another language's is another word
+        assertFalse(words.isLearned("zolwik", "en"))
+        words.learn("Kasiulka", "pl", 3)
+        assertTrue(words.isLearned("kasiulka", "pl"))
+        assertEquals(setOf("zolwik", "Kasiulka"), words.learned("pl").map { it.word }.toSet())
+    }
+
+    @Test
+    fun `a removed word is forgotten, and learned again from scratch`() {
+        val words = UserWords()
+        words.learn("zolwik", "pl", 1)
+        assertTrue(words.remove("zolwik", "pl"))
+        assertFalse(words.isLearned("zolwik", "pl"))
+        assertFalse(words.use("zolwik", "pl", 2))
+        assertFalse(words.remove("nothing", "pl"))
+    }
+
+    @Test
+    fun `words seen once are kept within a limit, the least recently used going first`() {
+        val words = UserWords()
+        repeat(UserWords.MAX_SEEN + 10) { words.use("w$it", "pl", it.toLong()) }
+        assertEquals(UserWords.MAX_SEEN, words.all().size)
+        assertNull(words.all().firstOrNull { it.word == "w0" })
+        assertTrue(words.all().any { it.word == "w${UserWords.MAX_SEEN + 9}" })
+    }
+
+    @Test
+    fun `saved and read again, the words are the same`() {
+        val words = UserWords()
+        words.learn("zolwik", "pl", 1)
+        words.use("kotek2", "pl", 2)
+        val copy = UserWords().apply { replace(words.all()) }
+        assertEquals(words.all().toSet(), copy.all().toSet())
+    }
+
+    @Test
+    fun `learned words are offered, kept as typed and removable from the strip`() {
+        val words = UserWords()
+        val polish = Suggester(listOf(SuggestFixtures.polish), Locale.forLanguageTag("pl"), words)
+        // Not learned: corrected away
+        assertTrue(polish.suggest("zolwikk").correction != null || !polish.isWord("zolwikk"))
+        words.learn("zolwikk", "pl", 1)
+        polish.suggest("zolwikk").let {
+            assertNull(it.correction)
+            assertEquals(Suggestion("zolwikk", Suggestion.Kind.TYPED, learned = true), it.middle)
+        }
+        // Offered for its typos and completions
+        assertTrue(polish.suggest("zolwik").let { listOfNotNull(it.left, it.middle, it.right) }.any { it.word == "zolwikk" && it.learned })
+        // Not in a field that asks for no learning
+        assertFalse(polish.suggest("zolwik", options = SuggestOptions(learned = false)).let { listOfNotNull(it.left, it.middle, it.right) }.any { it.word == "zolwikk" })
+        // A dictionary's word learned too isn't removable from the strip
+        words.learn("kot", "pl", 2)
+        assertFalse(polish.suggest("kot").middle!!.learned)
+    }
+}

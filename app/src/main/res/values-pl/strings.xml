@@ -97,6 +97,7 @@
     <string name="tooltip_keys">Klawisze ekranowe (Alt+K)</string>
     <string name="tooltip_tools">Narzędzia</string>
     <string name="content_description_undo_correction">Cofnij poprawkę (%1$s)</string>
+    <string name="msg_remove_learned_word"><![CDATA[Usunąć <b>%s</b> z nauczonych słów?]]></string>
     <string name="content_description_one_handed_move_left">Przesuń w lewo</string>
     <string name="content_description_one_handed_move_right">Przesuń w prawo</string>
     <string name="content_description_one_handed_full">Pełna szerokość</string>
