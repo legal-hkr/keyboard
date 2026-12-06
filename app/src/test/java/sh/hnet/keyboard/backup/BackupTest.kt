@@ -14,6 +14,10 @@ class BackupTest {
     private val settings = KeyboardSettings(
         autoCapitals = false,
         doubleSpacePeriod = false,
+        autocorrect = false,
+        suggestions = false,
+        nextWord = false,
+        learn = false,
         // Every value other than its default, so the round trip checks each
         hints = true,
         keyPreview = false,

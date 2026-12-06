@@ -87,7 +87,7 @@ internal fun rememberKeyboardSettings(): Pair<KeyboardSettings, ((KeyboardSettin
 }
 
 /**
- * Typing (SPEC §16.2): the corrections that exist before suggestions (automatic capitals, the double space's period; autocorrect and the Polish letters join with Stage 2) and how the keys act (key preview, long-press delay). The number row and the long-press characters are on Appearance, where the preview shows them (owner, 6 Dec 2026).
+ * Typing (SPEC §16.2): the corrections (autocorrect, missing Polish letters included; automatic capitals, the double space's period), the suggestions (shown, next words, learning) and how the keys act (key preview, long-press delay). The number row and the long-press characters are on Appearance, where the preview shows them (owner, 6 Dec 2026).
  */
 @Composable
 fun TypingScreen(onBack: () -> Unit) {
@@ -96,10 +96,25 @@ fun TypingScreen(onBack: () -> Unit) {
     SettingsPage(title = stringResource(R.string.title_settings_typing), onBack = onBack) {
         SettingsGroup(stringResource(R.string.title_settings_group_corrections)) {
             row { shapes ->
+                SettingsSwitchRow(shapes, R.drawable.ic_spellcheck, stringResource(R.string.title_autocorrect), settings.autocorrect, { on -> update { it.copy(autocorrect = on) } })
+            }
+            row { shapes ->
                 SettingsSwitchRow(shapes, R.drawable.ic_keyboard_capslock, stringResource(R.string.title_auto_capitals), settings.autoCapitals, { on -> update { it.copy(autoCapitals = on) } })
             }
             row { shapes ->
                 SettingsSwitchRow(shapes, R.drawable.ic_space_bar, stringResource(R.string.title_double_space_period), settings.doubleSpacePeriod, { on -> update { it.copy(doubleSpacePeriod = on) } })
+            }
+        }
+        SettingsGroup(stringResource(R.string.title_settings_group_suggestions)) {
+            row { shapes ->
+                SettingsSwitchRow(shapes, R.drawable.ic_lightbulb, stringResource(R.string.title_show_suggestions), settings.suggestions, { on -> update { it.copy(suggestions = on) } })
+            }
+            row { shapes ->
+                // Shown in the strip only: without its suggestions it has nothing to do (review)
+                SettingsSwitchRow(shapes, R.drawable.ic_text_select_move_forward_word, stringResource(R.string.title_next_word), settings.nextWord, { on -> update { it.copy(nextWord = on) } }, enabled = settings.suggestions)
+            }
+            row { shapes ->
+                SettingsSwitchRow(shapes, R.drawable.ic_dictionary, stringResource(R.string.title_learn_words), settings.learn, { on -> update { it.copy(learn = on) } })
             }
         }
         SettingsGroup(stringResource(R.string.title_settings_group_keys)) {
@@ -150,6 +165,14 @@ fun FeelScreen(onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** "Autocorrect: on, suggestions: on" (SPEC §16.2). */
+@Composable
+fun typingSummary(settings: KeyboardSettings): String {
+    val on = stringResource(R.string.label_value_on)
+    val off = stringResource(R.string.label_value_off)
+    return stringResource(R.string.desc_typing, if (settings.autocorrect) on else off, if (settings.suggestions) on else off)
 }
 
 /** The Vibration and sound row's summary: "Vibration: system, sound: off". */

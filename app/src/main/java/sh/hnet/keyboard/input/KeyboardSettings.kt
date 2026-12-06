@@ -14,6 +14,14 @@ enum class KeyHeight(val pitch: Int) { EXTRA_SHORT(46), SHORT(50), MEDIUM(54), T
 data class KeyboardSettings(
     val autoCapitals: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
+    /** Space puts in the marked suggestion when the keyboard is confident (SPEC §6.3). */
+    val autocorrect: Boolean = true,
+    /** The strip's suggestions; off, its tools (autocorrect goes on where it's on). */
+    val suggestions: Boolean = true,
+    /** The words predicted after the last one, from the user's pairs (2d-2). */
+    val nextWord: Boolean = true,
+    /** New words and pairs are learned; off, nothing new is, what's learned stays used (SPEC §6.4). */
+    val learn: Boolean = true,
     /** The long press's first choice drawn in each key's corner (SPEC §3.4); off, the top row still shows its digits while the number row is off. Off by default, as the number row (owner, 6 Dec 2026). */
     val hints: Boolean = false,
     val keyPreview: Boolean = true,

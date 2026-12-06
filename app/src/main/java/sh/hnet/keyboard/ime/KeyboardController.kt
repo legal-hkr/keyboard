@@ -265,7 +265,10 @@ class KeyboardController(
     var toolsShown by mutableStateOf(false)
 
     /** The field takes suggestions and the keyboard has a dictionary: the strip is the suggestions' (its tools behind the tools button, even with nothing to suggest: no switching after every word; owner, 6 Dec 2026), else the tools row. */
-    val offersSuggestions: Boolean get() = this.field.composes && suggesterFor(keyboard) != null
+    val offersSuggestions: Boolean get() = composesWords && settings.suggestions
+
+    /** The word being typed is composed (underlined) and ended with its correction and learning where they're on: the field takes suggestions and a dictionary ships, whether or not the strip shows them (Show suggestions off keeps autocorrect; SPEC §16.2). */
+    private val composesWords: Boolean get() = this.field.composes && suggesterFor(keyboard) != null
 
     /** The suggester of a keyboard (its dictionaries, the partner's too); null where none ships. Set by the keyboard service. */
     var suggesterFor: (Keyboard) -> Suggester? = { null }
@@ -420,12 +423,17 @@ class KeyboardController(
 
     fun update(settings: KeyboardSettings) {
         if (settings == this.settings) return
+        val before = this.settings
         // The keys change under no finger (review: Settings beside the keyboard in split screen)
         if (machine.active) apply(machine.cancel())
         this.settings = settings
         machine.config = touchConfig()
         build()
         updateCapitals()
+        // A Typing setting changed: the word's suggestions and correction, or the predictions, again (review)
+        if (before.autocorrect != settings.autocorrect || before.suggestions != settings.suggestions || before.nextWord != settings.nextWord || before.learn != settings.learn) {
+            if (composing.isNotEmpty()) requestSuggestions() else updatePredictions()
+        }
     }
 
     /** The user's keyboards, built again when the list or the phone's language changes; the current one stays if it's still there (by its language), else the first, and Android hears of that (review). */
@@ -916,7 +924,7 @@ class KeyboardController(
 
     /** [typed] goes on (or starts) the word being typed: letters, and digits or an apostrophe inside a word, where the field takes suggestions and a dictionary ships; typed right after a word in the field, that word is taken up again (owner, 6 Dec 2026: a word begun on another keyboard). */
     private fun composes(typed: String): Boolean {
-        if (!offersSuggestions || hasSelection) return false
+        if (!composesWords || hasSelection) return false
         if (composing.isNotEmpty()) return TextRules.continuesWord(composing, typed)
         // Only for what goes on with the word: punctuation after it doesn't take it up (and correct it)
         if (TextRules.continuesWord("x", typed) && takeUpWord()) return true
@@ -931,7 +939,7 @@ class KeyboardController(
      * The word right before the cursor made the word being typed again, as it is (its composing region), so typing or Delete goes on with it and its suggestions (owner, 6 Dec 2026: a word begun on another keyboard, or the cursor put after a word). Not in the middle of a word, nor where the field's place is unknown; true when one was taken up.
      */
     private fun takeUpWord(): Boolean {
-        if (composing.isNotEmpty() || !offersSuggestions || hasSelection) return false
+        if (composing.isNotEmpty() || !composesWords || hasSelection) return false
         val after = target.after(1)
         if (!after.isNullOrEmpty() && TextRules.isWordChar(after[0])) return false
         val before = target.before(WORD_CONTEXT)?.toString() ?: return false
@@ -994,10 +1002,11 @@ class KeyboardController(
         return word.takeIf { it.isNotEmpty() && it.first().isLetter() }
     }
 
-    /** The words predicted after the word right before the cursor (and its space), where learning is on; none while a word is being typed (2d-2). */
+    /** The words predicted after the word right before the cursor (and its space), where the user's pairs are used and Show suggestions and Next-word suggestions are on; none while a word is being typed (2d-2, 2e-1). */
     private fun updatePredictions() {
         val pairs = userPairs
-        val after = if (pairs != null && learning && composing.isEmpty() && !hasSelection) lastWordOf(target.before(WORD_CONTEXT)?.toString()) else null
+        // Shown where the strip shows suggestions and Next-word suggestions is on; the pairs stay used with learning off
+        val after = if (pairs != null && personal && settings.suggestions && settings.nextWord && composing.isEmpty() && !hasSelection) lastWordOf(target.before(WORD_CONTEXT)?.toString()) else null
         if (pairs == null || after == null) {
             predictions = emptyList()
             predictedAfter = null
@@ -1031,8 +1040,11 @@ class KeyboardController(
         if (learning && words.isLearned(word, keyboard.tag)) words.use(word, keyboard.tag, clock())
     }
 
-    /** Learning is on here: not in a password or a field that asks for none, not before the first unlock, and the user's words are read (SPEC §11). */
-    private val learning: Boolean get() = userWords != null && this.field.privacy == Privacy.NONE && !locked && this.field.composes
+    /** The user's words and pairs are used here: not in a password or a field that asks for no learning, not before the first unlock, and they're read (SPEC §11). */
+    private val personal: Boolean get() = userWords != null && this.field.privacy == Privacy.NONE && !locked && this.field.composes
+
+    /** And new ones are learned: Learn new words on (SPEC §6.4: off, what's learned stays used). */
+    private val learning: Boolean get() = personal && settings.learn
 
     /** [word] as the user's words keep it, where it's learnable: not a dictionary's word; a capital only where it belongs to it (not one from the sentence's start: [before] is the text before the word). Capitals for every word (a name field) are the words' own (review). */
     private fun learnable(word: String, before: String?): String? {
@@ -1059,7 +1071,7 @@ class KeyboardController(
 
     /** A long press on a slot (SPEC §6.5): a learned word's offer to forget it; a dictionary's word, nothing. */
     fun askRemove(slot: Suggestion) {
-        if (!slot.learned || !learning) return
+        if (!slot.learned || !personal) return
         val removal = if (slot.kind == Suggestion.Kind.PREDICTION) predictedAfter?.let { Removal.Pair(it, slot.word) } ?: return else Removal.Word(slot.word)
         feedback.longPress()
         removing = removal
@@ -1105,7 +1117,8 @@ class KeyboardController(
         }
     }
 
-    private fun suggestOptions(): SuggestOptions? = if (field.composes) SuggestOptions(autocorrect = !field.url && !field.email, learned = learning) else null
+    private fun suggestOptions(): SuggestOptions? =
+        if (field.composes) SuggestOptions(autocorrect = settings.autocorrect && !field.url && !field.email, learned = personal) else null
 
     /** The undo offer taken: the correction and what followed it replaced by the typed word and the same; true when the text still ended so. */
     private fun revert(): Boolean {
@@ -1131,6 +1144,7 @@ class KeyboardController(
     private fun requestSuggestions() {
         val suggester = suggesterFor(keyboard)
         val options = suggestOptions()
+        // Computed off the main thread whether or not the strip shows them (Show suggestions off): the correction at space comes from here (review)
         if (suggester == null || options == null || composing.isEmpty()) {
             suggestions = Suggestions.NONE
             return

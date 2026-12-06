@@ -46,8 +46,6 @@ class Source(val language: String, val dictionary: BinaryDictionary, proximity: 
 data class SuggestOptions(
     /** Space puts in the marked suggestion when the keyboard is confident (SPEC §6.3). */
     val autocorrect: Boolean = true,
-    /** A word typed without its Polish letters is corrected when that's unambiguous (SPEC §6.7); off, only suggested. */
-    val addDiacritics: Boolean = true,
     /** The user's learned words are offered and taken as words; not in a field that asks for no learning, nor before the first unlock (SPEC §11). */
     val learned: Boolean = true,
 )
@@ -150,10 +148,9 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
         // Diacritics and capitals only ("zolw", "warszawa"): unambiguous or not at all (SPEC §6.7). Every such word of every dictionary, not only the best candidates: a rarer second form must still make it ambiguous (review)
         val variants = sources.flatMap { source -> source.dictionary.matching(typed, Folding::fold) }.filter { !it.notAWord }
         if (variants.isNotEmpty()) {
-            // The typed letters exactly, only capitals differing ("warszawa" → "Warszawa", though "Warszawą" folds the same): that word; a capital isn't a Polish letter, so it doesn't wait for the setting
+            // The typed letters exactly, only capitals differing ("warszawa" → "Warszawa", though "Warszawą" folds the same): that word
             val capitals = variants.filter { it.word.lowercase(locale) == lower }.maxByOrNull { it.frequency }
             val chosen = capitals ?: run {
-                if (!options.addDiacritics) return null
                 val byFrequency = variants.sortedByDescending { it.frequency }
                 val unambiguous = byFrequency.size == 1 || byFrequency[0].frequency - byFrequency[1].frequency >= STEPS_FOR_20X
                 if (unambiguous) byFrequency[0] else return null

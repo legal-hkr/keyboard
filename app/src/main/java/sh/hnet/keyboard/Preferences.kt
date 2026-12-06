@@ -69,6 +69,10 @@ class Preferences(context: Context) {
 
     private val autoCapitalsKey = booleanPreferencesKey("auto_capitals")
     private val doubleSpaceKey = booleanPreferencesKey("double_space_period")
+    private val autocorrectKey = booleanPreferencesKey("autocorrect")
+    private val suggestionsKey = booleanPreferencesKey("suggestions")
+    private val nextWordKey = booleanPreferencesKey("next_word")
+    private val learnKey = booleanPreferencesKey("learn")
     private val numberRowKey = booleanPreferencesKey("number_row")
     private val hintsKey = booleanPreferencesKey("long_press_hints")
     private val keyPreviewKey = booleanPreferencesKey("key_preview")
@@ -91,6 +95,10 @@ class Preferences(context: Context) {
         val defaults = KeyboardSettings()
         prefs.keep(autoCapitalsKey, next.autoCapitals, defaults.autoCapitals)
         prefs.keep(doubleSpaceKey, next.doubleSpacePeriod, defaults.doubleSpacePeriod)
+        prefs.keep(autocorrectKey, next.autocorrect, defaults.autocorrect)
+        prefs.keep(suggestionsKey, next.suggestions, defaults.suggestions)
+        prefs.keep(nextWordKey, next.nextWord, defaults.nextWord)
+        prefs.keep(learnKey, next.learn, defaults.learn)
         prefs.keep(numberRowKey, next.numberRow, defaults.numberRow)
         prefs.keep(hintsKey, next.hints, defaults.hints)
         prefs.keep(keyPreviewKey, next.keyPreview, defaults.keyPreview)
@@ -128,6 +136,10 @@ class Preferences(context: Context) {
         return defaults.copy(
             autoCapitals = prefs[autoCapitalsKey] ?: defaults.autoCapitals,
             doubleSpacePeriod = prefs[doubleSpaceKey] ?: defaults.doubleSpacePeriod,
+            autocorrect = prefs[autocorrectKey] ?: defaults.autocorrect,
+            suggestions = prefs[suggestionsKey] ?: defaults.suggestions,
+            nextWord = prefs[nextWordKey] ?: defaults.nextWord,
+            learn = prefs[learnKey] ?: defaults.learn,
             numberRow = prefs[numberRowKey] ?: defaults.numberRow,
             hints = prefs[hintsKey] ?: defaults.hints,
             keyPreview = prefs[keyPreviewKey] ?: defaults.keyPreview,

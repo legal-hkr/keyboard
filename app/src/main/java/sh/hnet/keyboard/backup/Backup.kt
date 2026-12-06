@@ -51,6 +51,10 @@ data class BackupFile(
 data class BackupSettings(
     val autoCapitals: Boolean? = null,
     val doubleSpacePeriod: Boolean? = null,
+    val autocorrect: Boolean? = null,
+    val showSuggestions: Boolean? = null,
+    val nextWordSuggestions: Boolean? = null,
+    val learnNewWords: Boolean? = null,
     val numberRow: Boolean? = null,
     val longPressHints: Boolean? = null,
     val keyPreview: Boolean? = null,
@@ -127,6 +131,10 @@ object Backup {
         settings = BackupSettings(
             autoCapitals = settings.autoCapitals,
             doubleSpacePeriod = settings.doubleSpacePeriod,
+            autocorrect = settings.autocorrect,
+            showSuggestions = settings.suggestions,
+            nextWordSuggestions = settings.nextWord,
+            learnNewWords = settings.learn,
             numberRow = settings.numberRow,
             longPressHints = settings.hints,
             keyPreview = settings.keyPreview,
@@ -156,6 +164,10 @@ object Backup {
             settings = KeyboardSettings(
                 autoCapitals = s.autoCapitals ?: defaults.autoCapitals,
                 doubleSpacePeriod = s.doubleSpacePeriod ?: defaults.doubleSpacePeriod,
+                autocorrect = s.autocorrect ?: defaults.autocorrect,
+                suggestions = s.showSuggestions ?: defaults.suggestions,
+                nextWord = s.nextWordSuggestions ?: defaults.nextWord,
+                learn = s.learnNewWords ?: defaults.learn,
                 hints = s.longPressHints ?: defaults.hints,
                 keyPreview = s.keyPreview ?: defaults.keyPreview,
                 numberRow = s.numberRow ?: defaults.numberRow,
@@ -205,6 +217,10 @@ object Backup {
     private val SETTING_TYPES = mapOf(
         "autoCapitals" to Type.BOOLEAN,
         "doubleSpacePeriod" to Type.BOOLEAN,
+        "autocorrect" to Type.BOOLEAN,
+        "showSuggestions" to Type.BOOLEAN,
+        "nextWordSuggestions" to Type.BOOLEAN,
+        "learnNewWords" to Type.BOOLEAN,
         "numberRow" to Type.BOOLEAN,
         "longPressHints" to Type.BOOLEAN,
         "keyPreview" to Type.BOOLEAN,

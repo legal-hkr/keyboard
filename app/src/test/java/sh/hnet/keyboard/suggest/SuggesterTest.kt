@@ -47,13 +47,6 @@ class SuggesterTest {
     }
 
     @Test
-    fun `without the setting, missing letters are only suggested`() {
-        val suggestions = polish.suggest("zolw", options = SuggestOptions(addDiacritics = false))
-        assertNull(suggestions.correction)
-        assertEquals("żółw", suggestions.left?.word)
-    }
-
-    @Test
     fun `capitals - a proper name gets its own, typed ones carry over (SPEC 6-7)`() {
         assertEquals("Warszawa", polish.suggest("warszawa").correction)
         // Typed with its capital: kept

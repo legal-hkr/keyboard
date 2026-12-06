@@ -120,6 +120,12 @@
     <string name="title_number_row">Number row</string>
     <string name="title_long_press_hints">Show long-press characters on keys</string>
     <string name="title_key_preview">Key preview</string>
+    <string name="title_settings_group_suggestions">Suggestions</string>
+    <string name="title_autocorrect">Autocorrect</string>
+    <string name="title_show_suggestions">Show suggestions</string>
+    <string name="title_next_word">Next-word suggestions</string>
+    <string name="title_learn_words">Learn new words</string>
+    <string name="desc_typing">Autocorrect: %1$s, suggestions: %2$s</string>
     <string name="title_long_press_delay">Long-press delay</string>
     <string name="label_ms">%d ms</string>
     <string name="title_settings_feel">Vibration and sound</string>

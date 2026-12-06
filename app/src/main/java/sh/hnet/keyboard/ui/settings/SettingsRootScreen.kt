@@ -77,7 +77,7 @@ fun SettingsRootScreen(onOpenLanguages: () -> Unit, onOpenTyping: () -> Unit, on
                         SettingsNavigationRow(shapes, R.drawable.ic_language, stringResource(R.string.title_settings_languages), languagesSummary(settings.languages), onClick = onOpenLanguages)
                     }
                     row { shapes ->
-                        SettingsNavigationRow(shapes, R.drawable.ic_keyboard, stringResource(R.string.title_settings_typing), onClick = onOpenTyping)
+                        SettingsNavigationRow(shapes, R.drawable.ic_keyboard, stringResource(R.string.title_settings_typing), typingSummary(settings), onClick = onOpenTyping)
                     }
                 }
                 SettingsGroup(stringResource(R.string.title_settings_group_keyboard)) {

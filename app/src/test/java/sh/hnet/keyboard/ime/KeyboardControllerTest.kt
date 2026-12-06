@@ -1397,6 +1397,54 @@ class KeyboardControllerTest {
         assertEquals(1, pairs.all().single { it.second == "ma" }.count)
     }
 
+    // The Typing settings (stage 2e-1)
+
+    @Test
+    fun `autocorrect follows its setting, the missing Polish letters with it (owner, 6 Dec 2026)`() {
+        suggesting()
+        controller.update(controller.settings.copy(autocorrect = false))
+        type("zolw samochud ")
+        assertEquals("zolw samochud ", field.text.toString())
+        controller.update(controller.settings.copy(autocorrect = true))
+        type("zolw samochud ")
+        assertEquals("zolw samochud żółw samochód ", field.text.toString())
+    }
+
+    @Test
+    fun `without the strip's suggestions autocorrect goes on`() {
+        suggesting()
+        controller.update(controller.settings.copy(suggestions = false))
+        assertFalse(controller.offersSuggestions)
+        type("zolw")
+        // Worked out off the main thread for the correction (review), not shown
+        assertFalse(controller.offersSuggestions)
+        assertEquals("żółw", controller.suggestions.correction)
+        tap(box(KeyKind.SPACE))
+        assertEquals("żółw ", field.text.toString())
+        // A setting changed in the middle of a word applies to it at once (review)
+        controller.update(controller.settings.copy(suggestions = true))
+        type("zolw")
+        controller.update(controller.settings.copy(autocorrect = false))
+        assertNull(controller.suggestions.correction)
+    }
+
+    @Test
+    fun `next words and learning follow their settings, what's learned stays used`() {
+        predicting()
+        type("ala ma ala ma ala ")
+        assertEquals(listOf("ma"), controller.predictions.map { it.word })
+        controller.update(controller.settings.copy(nextWord = false))
+        type("ma ala ")
+        assertTrue(controller.predictions.isEmpty())
+        controller.update(controller.settings.copy(nextWord = true, learn = false))
+        type("qqjjxx kot qqjjxx kot ")
+        assertFalse(words.isLearned("qqjjxx", "pl"))
+        // Learned before: still offered
+        words.learn("zzppkk", "pl", 0)
+        type("zzppk")
+        assertTrue(listOfNotNull(controller.suggestions.left, controller.suggestions.right).any { it.word == "zzppkk" })
+    }
+
     private companion object {
         const val TEXT = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
 
