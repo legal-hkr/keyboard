@@ -76,6 +76,7 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                 editing = editing,
                 oneHanded = controller.oneHanded.on.takeIf { !large },
                 unlocked = unlocked,
+                dim = popupDim(controller),
                 keysWanted = keysWanted,
                 onKeys = onKeys,
                 onEditing = controller::toggleEditing,
@@ -133,7 +134,7 @@ fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Me
  * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: Float, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toggleColors = IconButtonDefaults.iconToggleButtonColors(
         contentColor = scheme.onSurfaceVariant,
@@ -141,7 +142,8 @@ private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: B
         checkedContentColor = scheme.onSecondaryContainer,
     )
     Row(
-        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp),
+        // Its buttons faded with the keys under a popup, the ground as it is
+        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

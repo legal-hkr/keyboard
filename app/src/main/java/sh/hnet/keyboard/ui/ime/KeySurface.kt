@@ -6,6 +6,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,11 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -144,7 +148,9 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
         )
         // An empty slot (a keypad's sign the field doesn't take) draws nothing and has no node: the places follow the drawn keys (review)
         val drawn = geometry.keys.filter { it.key.style != KeyStyle.EMPTY }
+        val dim = popupDim(controller)
         Layout(
+            modifier = Modifier.dimmed(dim),
             content = {
                 for (box in drawn) {
                     key(controller.panel, box.key.id) {
@@ -164,7 +170,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
                 }
             }
         }
-        controller.sideColumn?.let { SideButtons(controller, it) }
+        controller.sideColumn?.let { SideButtons(controller, it, Modifier.dimmed(dim)) }
         controller.preview?.let { PreviewBubble(controller, it, measures, geometry.width) }
         controller.popup?.let { PopupView(it, measures, geometry.width) }
     }
@@ -179,14 +185,15 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
 
 /** One-handed mode's free column (SPEC §10.3): Move to the other side and Full width, centered. */
 @Composable
-private fun SideButtons(controller: KeyboardController, column: ClosedFloatingPointRange<Float>) {
+private fun SideButtons(controller: KeyboardController, column: ClosedFloatingPointRange<Float>, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val left = controller.oneHanded.side == Side.LEFT
     Column(
         Modifier
             .absoluteOffset { IntOffset(column.start.roundToInt(), 0) }
             .width(with(density) { (column.endInclusive - column.start).toDp() })
-            .fillMaxHeight(),
+            .fillMaxHeight()
+            .then(modifier),
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -444,13 +451,13 @@ private fun Modifier.keyDescription(key: Key, look: KeyLook): Modifier {
     return semantics { contentDescription = description }
 }
 
-/** The key preview (SPEC §3.5): drawn in the frame the key went down, gone 70 ms after it came up. */
+/** The key preview (SPEC §3.5): drawn in the frame the key went down, gone 70 ms after it came up. On the pressed key's own `secondaryContainer`, not the SPEC's `surface-container-highest` (owner, 6 Dec 2026): the pressed key rising over the finger, and on the dark ground no neutral surface is lighter than the keys' `surfaceBright`. */
 @Composable
 private fun PreviewBubble(controller: KeyboardController, preview: Preview, measures: Measures, width: Float) {
     val area = Bubble.place(preview.box.visual, width, measures.bubble, windowTop = -measures.keysTop)
-    Floating(area, Modifier.shadow(6.dp, BUBBLE_SHAPE).background(MaterialTheme.colorScheme.surfaceContainerHighest, BUBBLE_SHAPE)) {
+    Floating(area, Modifier.shadow(BUBBLE_ELEVATION, BUBBLE_SHAPE).background(MaterialTheme.colorScheme.secondaryContainer, BUBBLE_SHAPE)) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            KeyText(preview.text, 36.dp, MaterialTheme.colorScheme.onSurface)
+            KeyText(preview.text, 36.dp, MaterialTheme.colorScheme.onSecondaryContainer)
         }
     }
     if (!preview.held) {
@@ -461,7 +468,7 @@ private fun PreviewBubble(controller: KeyboardController, preview: Preview, meas
     }
 }
 
-/** The long-press popup (SPEC §3.4): it grows out of the key's preview bubble into its rows, the selected choice in `primary`, round. */
+/** The long-press popup (SPEC §3.4): it grows out of the key's preview bubble into its rows, on the bubble's `secondaryContainer`, the selected choice in `primary`, round. */
 @Composable
 private fun PopupView(open: OpenPopup, measures: Measures, width: Float) {
     val layout = open.layout
@@ -473,7 +480,7 @@ private fun PopupView(open: OpenPopup, measures: Measures, width: Float) {
     val to = layout.container
     fun between(a: Float, b: Float) = a + (b - a) * t
     val area = Area(between(from.left, to.left), between(from.top, to.top), between(from.right, to.right), between(from.bottom, to.bottom))
-    Floating(area, Modifier.shadow(6.dp, BUBBLE_SHAPE).background(MaterialTheme.colorScheme.surfaceContainerHighest, BUBBLE_SHAPE).clip(BUBBLE_SHAPE)) {
+    Floating(area, Modifier.shadow(BUBBLE_ELEVATION, BUBBLE_SHAPE).background(MaterialTheme.colorScheme.secondaryContainer, BUBBLE_SHAPE).clip(BUBBLE_SHAPE)) {
         layout.cells.forEachIndexed { row, cells ->
             cells.forEachIndexed { column, cell ->
                 // Cells stay where they end up while the container grows around them
@@ -488,7 +495,7 @@ private fun PopupView(open: OpenPopup, measures: Measures, width: Float) {
 @Composable
 private fun PopupChoice(cell: PopupCell, selected: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val color = if (selected) scheme.onPrimary else scheme.onSurface
+    val color = if (selected) scheme.onPrimary else scheme.onSecondaryContainer
     Box(
         Modifier.fillMaxSize().then(if (selected) Modifier.background(scheme.primary, RoundedCornerShape(50)) else Modifier),
         contentAlignment = Alignment.Center,
@@ -525,6 +532,25 @@ private fun Floating(area: Area, modifier: Modifier = Modifier, content: @Compos
 }
 
 private val BUBBLE_SHAPE = RoundedCornerShape(16.dp)
+
+/** How far the keys and the strip's buttons are faded: all the way while a popup is open (a long press's list, the language key's list), as Gboard does (owner, 6 Dec 2026); faded with M3's fast effects. */
+@Composable
+internal fun popupDim(controller: KeyboardController): Float {
+    val dim by animateFloatAsState(if (controller.popup != null) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dim")
+    return dim
+}
+
+/**
+ * Fades what this draws towards the keyboard's ground by [progress] (owner, 6 Dec 2026: the keys and buttons come close to the ground, darker on the dark one, lighter on the light one; a scrim, which only darkens, was tried and dropped): as a whole, down to M3's disabled opacity, as M3 shows what doesn't respond for now.
+ */
+internal fun Modifier.dimmed(progress: Float): Modifier =
+    if (progress <= 0f) this else graphicsLayer { alpha = 1f - progress * (1f - DISABLED_ALPHA) }
+
+/** M3's opacity for disabled content (its components' 38%). */
+private const val DISABLED_ALPHA = 0.38f
+
+/** The key preview's and the popup's lift over the keys: M3's level 4, a level above the SPEC's 3, so their system shadow separates them from the keys below (owner, 6 Dec 2026: the system's own shadow, no strength of ours). */
+private val BUBBLE_ELEVATION = 8.dp
 
 /** SPEC §3.5: the bubble stays this long after the finger lifts, so a quick tap is still seen. */
 private const val PREVIEW_LINGER_MS = 70L

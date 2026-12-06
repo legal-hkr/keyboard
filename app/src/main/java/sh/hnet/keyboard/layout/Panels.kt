@@ -26,7 +26,7 @@ data class Popup(val rows: List<List<PopupCell>>, val vertical: Boolean = false)
 }
 
 /**
- * A key ready to draw and press: its kind, what it types, its label and corner hint (the long press's first choice, SPEC §3.4), its popup and its width in pitches. [id] is the key's place in its panel, stable while the panel is.
+ * A key ready to draw and press: its kind, what it types, its label and corner hint (the long press's first choice, SPEC §3.4; with the hints off, the top row's digit while the number row is off: owner, 6 Dec 2026), its popup and its width in pitches. [id] is the key's place in its panel, stable while the panel is.
  */
 data class Key(
     val id: Int,
@@ -140,7 +140,8 @@ object Panels {
                     DIGIT_PLACE in own -> own.map { if (it == DIGIT_PLACE) digit else it }
                     else -> listOf(digit) + own
                 }
-                charOrFunction(input, spec, next(), choices)
+                // With the long-press characters off the digit still shows in the corner: the digits stay findable without the number row (owner, 6 Dec 2026); with them on, the first choice as everywhere (ę, ó)
+                charOrFunction(input, spec, next(), choices, hint = digit?.takeIf { !input.hints })
             })
         }
         rows += bottomRow(input, next, home = KeyKind.SYMBOLS)
@@ -199,7 +200,8 @@ object Panels {
     /** The editing panel's commands that need selected text (SPEC §14). */
     val NEEDS_SELECTION = setOf("copy", "cut")
 
-    private fun charOrFunction(input: PanelInput, spec: KeySpec, id: Int, choices: List<String>): Key {
+    /** A character key, or the function [spec] names. Its corner shows [hint] where given, else its long press's first choice while the hints are on. */
+    private fun charOrFunction(input: PanelInput, spec: KeySpec, id: Int, choices: List<String>, hint: String? = null): Key {
         if (spec.kind != KeyKind.CHAR) return function(input, spec, id)
         val letters = input.kind == PanelKind.LETTERS
         val case = { text: String -> if (letters && input.upper) Casing.apply(text, true, input.locale) else text }
@@ -207,7 +209,7 @@ object Panels {
         val popup = choices.map(case)
         return Key(
             id, KeyKind.CHAR, case(spec.text), label,
-            hint = popup.firstOrNull()?.takeIf { input.hints },
+            hint = hint ?: popup.firstOrNull()?.takeIf { input.hints },
             popup = Popup.of(popup),
             width = spec.width,
             style = if (spec.function) KeyStyle.FUNCTION else KeyStyle.LETTER,

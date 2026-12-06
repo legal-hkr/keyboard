@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
@@ -14,6 +15,7 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.CursorAnchorInfo
@@ -36,6 +38,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import sh.hnet.keyboard.KeyboardApplication
@@ -62,7 +65,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private val feedback = object : Feedback {
         override fun keyDown() = vibrate(HapticFeedbackConstants.KEYBOARD_TAP, light = keyLight, strong = keyStrong)
 
-        override fun longPress() = vibrate(HapticFeedbackConstants.LONG_PRESS, light = tick, strong = tick)
+        // Light stays light on a long press too (owner, 6 Dec 2026): the low tick of its keys
+        override fun longPress() = vibrate(HapticFeedbackConstants.LONG_PRESS, light = keyLight, strong = tick)
 
         override fun tick() = vibrate(HapticFeedbackConstants.CLOCK_TICK, light = lowTick, strong = lowTick)
 
@@ -82,7 +86,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private val vibrator by lazy { getSystemService(VibratorManager::class.java).defaultVibrator }
     private val touch by lazy { VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH) }
 
-    // The keyboard's own clicks (SPEC §16.2): Light a low tick, Strong a click; a long press and the trackpad tick under both. Predefined effects where the vibrator has no primitives.
+    // The keyboard's own clicks (SPEC §16.2): Light a low tick, Strong a click; a long press a low tick under Light and a tick under Strong, the trackpad a low tick under both. Predefined effects where the vibrator has no primitives.
     private val keyLight by lazy { click(VibrationEffect.Composition.PRIMITIVE_LOW_TICK, VibrationEffect.EFFECT_TICK) }
     private val keyStrong by lazy { click(VibrationEffect.Composition.PRIMITIVE_CLICK, VibrationEffect.EFFECT_CLICK) }
     private val tick by lazy { click(VibrationEffect.Composition.PRIMITIVE_TICK, VibrationEffect.EFFECT_TICK) }
@@ -109,8 +113,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     /** A physical keyboard is in use and Android would hide the keys: the strip offers the keys' tool. */
     private val physical = mutableStateOf(false)
 
-    /** The keys asked for over a physical keyboard (Alt+K or the strip's tool, owner 6 Dec 2026); until it goes away. */
+    /** The keys asked for over a physical keyboard (Alt+K or the strip's tool, owner 6 Dec 2026): stored, so a switch to another keyboard and back keeps them; they hide when the physical keyboard is typed on. */
     private val keysWanted = mutableStateOf(false)
+
+    private lateinit var preferences: Preferences
 
     /** Before the first unlock the app's pages can't open and nothing typed may be kept (SPEC §11); read at the start and followed to the unlock (review: it started as unlocked and changed only with the next field). */
     private val unlocked = mutableStateOf(true)
@@ -138,7 +144,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         unlocked.value = getSystemService(UserManager::class.java).isUserUnlocked
         controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(phoneLanguage()), SystemClock::uptimeMillis)
         controller.locked = !unlocked.value
-        val preferences = Preferences(this)
+        preferences = Preferences(this)
+        keysWanted.value = runBlocking { preferences.keysOverPhysical.first() }
         // The settings and one-handed mode before the first frame (a tiny file: the number row changes the height, one-handed the width), then every change from the app's pages
         controller.update(runBlocking { preferences.settings.first() })
         controller.restore(runBlocking { preferences.oneHanded.first() })
@@ -156,6 +163,15 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             }
         }
         lifecycleScope.launch { preferences.oneHanded.collect(controller::restore) }
+        // The stored wish followed too: Reset in the app clears it (review)
+        lifecycleScope.launch {
+            preferences.keysOverPhysical.collect { wanted ->
+                if (wanted == keysWanted.value) return@collect
+                if (!wanted) controller.finish()
+                keysWanted.value = wanted
+                if (physical.value) keysShown.value = wanted
+            }
+        }
         if (!unlocked.value) {
             ContextCompat.registerReceiver(this, unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED), ContextCompat.RECEIVER_NOT_EXPORTED)
             watchingUnlock = true
@@ -168,6 +184,14 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         }
         // The keyboard's ground continues under the system's navigation area (SPEC §2.1); Compose pads by its inset
         window.window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
+        followTheme()
+    }
+
+    /** The navigation area's buttons (hide, switch keyboard) dark on the light ground, light on the dark one, as Gboard's (owner, 6 Dec 2026: they were white on the light ground); again on every field, as the phone's theme may have changed meanwhile. */
+    private fun followTheme() {
+        val window = window.window ?: return
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !night
     }
 
     /** Compose runs only while the keyboard shows (review: it stayed resumed while hidden). */
@@ -209,6 +233,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        followTheme()
         // The phone's language is read live: the pairing follows it (SPEC §3.11)
         updateKeyboards()
         tellAndroid()
@@ -266,8 +291,6 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     /** The window always shows, for the strip; Android's own answer (no physical keyboard, or its setting to show the on-screen one anyway) decides the keys (SPEC §18). */
     override fun onEvaluateInputViewShown(): Boolean {
         val system = super.onEvaluateInputViewShown()
-        // The physical keyboard gone (or Android's own setting on): the user's wish ends with it
-        if (system) keysWanted.value = false
         physical.value = !system
         keysShown.value = system || keysWanted.value
         return true
@@ -276,9 +299,15 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     /** The keys over a physical keyboard, or hidden again (SPEC §18; Alt+K as Gboard's, owner 6 Dec 2026). */
     private fun toggleKeys() {
         if (!physical.value) return
-        keysWanted.value = !keysWanted.value
-        if (!keysWanted.value) controller.finish()
-        keysShown.value = keysWanted.value
+        wantKeys(!keysWanted.value)
+    }
+
+    private fun wantKeys(value: Boolean) {
+        if (!value) controller.finish()
+        keysWanted.value = value
+        if (physical.value) keysShown.value = value
+        // In the process's scope: a switch to another keyboard right after must not drop the write (review)
+        (application as KeyboardApplication).appScope.launch(Dispatchers.Main) { preferences.setKeysOverPhysical(value) }
     }
 
     /** Alt+K's down was taken: its K up is taken too, whatever modifiers are down by then. */
@@ -294,14 +323,24 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
                     toggleKeys()
                 } else {
                     physical.value = true
-                    keysWanted.value = true
-                    keysShown.value = true
+                    wantKeys(true)
                     requestShowSelf(0)
                 }
             }
             return true
         }
+        // Typing on the physical keyboard puts the keys away, as the user now types there (owner, 6 Dec 2026); the event is the app's as ever
+        // Android's answer now: [physical] isn't followed while the window is hidden (review)
+        if (keysWanted.value && typedOnPhysical(event) && !super.onEvaluateInputViewShown()) wantKeys(false)
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** Typing on a physical keyboard with letters: a character, space, Enter or a deletion; not a modifier alone, a move (arrows, Tab), Esc, a function key, a Ctrl or Meta shortcut, nor the phone's own buttons (volume). */
+    private fun typedOnPhysical(event: KeyEvent): Boolean {
+        if (event.isSystem || event.isCtrlPressed || event.isMetaPressed) return false
+        if (!event.isPrintingKey && event.keyCode !in TYPING_KEYS) return false
+        val device = event.device ?: return false
+        return !device.isVirtual && device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
@@ -348,5 +387,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         inputView = null
         super.onDestroy()
+    }
+
+    private companion object {
+        /** Keys that type though they print nothing (KeyEvent.isPrintingKey leaves out space). */
+        val TYPING_KEYS = setOf(KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL)
     }
 }

@@ -44,6 +44,7 @@ class Preferences(context: Context) {
 
     private val oneHandedKey = booleanPreferencesKey("one_handed")
     private val oneHandedSideKey = stringPreferencesKey("one_handed_side")
+    private val keysOverPhysicalKey = booleanPreferencesKey("keys_over_physical")
 
     /** The stored values; a file that can't be read gives the defaults rather than stopping the keyboard (review) – only if nothing was read yet, a collector keeps what it has otherwise – and the store is read again a while later, so a collector keeps following later changes (a plain catch would end the flow; review, 6 Dec 2026). */
     private val data: Flow<Stored> = flow {
@@ -110,7 +111,10 @@ class Preferences(context: Context) {
      */
     suspend fun replace(change: (KeyboardSettings, OneHanded) -> Pair<KeyboardSettings, OneHanded>): Boolean = write { prefs ->
         val (settings, oneHanded) = change(read(prefs), readOneHanded(prefs))
+        // Not in a backup: stays as it is (review)
+        val keysOverPhysical = prefs[keysOverPhysicalKey]
         prefs.clear()
+        keysOverPhysical?.let { prefs[keysOverPhysicalKey] = it }
         putSettings(prefs, settings)
         prefs[oneHandedKey] = oneHanded.on
         prefs[oneHandedSideKey] = oneHanded.side.name
@@ -140,6 +144,11 @@ class Preferences(context: Context) {
 
     /** The side alone (the Appearance page), so the mode the keyboard set meanwhile stays as it is (review). */
     suspend fun setOneHandedSide(side: Side) = write { it[oneHandedSideKey] = side.name }
+
+    /** The keys shown over a physical keyboard (Alt+K or the strip's tool), kept across a switch to another keyboard and back (owner, 6 Dec 2026); not a setting, not in a backup. */
+    val keysOverPhysical: Flow<Boolean> = data.map { it[keysOverPhysicalKey] ?: false }
+
+    suspend fun setKeysOverPhysical(value: Boolean) = write { it[keysOverPhysicalKey] = value }
 
     suspend fun setOneHanded(value: OneHanded) = write {
         it[oneHandedKey] = value.on

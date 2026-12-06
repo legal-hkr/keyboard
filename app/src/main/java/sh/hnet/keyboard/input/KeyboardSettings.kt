@@ -14,8 +14,8 @@ enum class KeyHeight(val pitch: Int) { EXTRA_SHORT(46), SHORT(50), MEDIUM(54), T
 data class KeyboardSettings(
     val autoCapitals: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
-    /** The long press's first choice drawn in each key's corner (SPEC §3.4). */
-    val hints: Boolean = true,
+    /** The long press's first choice drawn in each key's corner (SPEC §3.4); off, the top row still shows its digits while the number row is off. Off by default, as the number row (owner, 6 Dec 2026). */
+    val hints: Boolean = false,
     val keyPreview: Boolean = true,
     val numberRow: Boolean = false,
     /** SPEC §3.4: 300 ms, 200 to 600 in steps of 100. */

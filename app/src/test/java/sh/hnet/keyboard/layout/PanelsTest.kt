@@ -49,10 +49,15 @@ class PanelsTest {
     }
 
     @Test
-    fun `hints off leaves the long press but not the hint`() {
-        val e = Panels.build(Fixtures.input(hints = false))[0].keys[2]
-        assertNull(e.hint)
+    fun `hints off leaves the long press, and only the top row's digits while the number row is off (owner, 6 Dec 2026)`() {
+        val rows = Panels.build(Fixtures.input(hints = false))
+        val e = rows[0].keys[2]
+        assertEquals("3", e.hint)
         assertEquals("ę", e.popup.rows[0][0].text)
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"), rows[0].keys.map { it.hint })
+        assertTrue(rows.drop(1).flatMap { it.keys }.all { it.hint == null })
+        // With the number row and the hints off, no corner at all
+        assertTrue(Panels.build(Fixtures.input(hints = false, numberRow = true)).flatMap { it.keys }.all { it.hint == null })
     }
 
     @Test
