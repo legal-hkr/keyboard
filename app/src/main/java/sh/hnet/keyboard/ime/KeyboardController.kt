@@ -40,6 +40,7 @@ import sh.hnet.keyboard.layout.PanelRow
 import sh.hnet.keyboard.layout.Panels
 import sh.hnet.keyboard.layout.Popup
 import sh.hnet.keyboard.layout.PopupCell
+import sh.hnet.keyboard.learn.UserPairs
 import sh.hnet.keyboard.learn.UserWords
 import sh.hnet.keyboard.suggest.SuggestOptions
 import sh.hnet.keyboard.suggest.Suggester
@@ -88,6 +89,13 @@ data class OpenPopup(val box: KeyBox, val layout: PopupLayout, val selected: Pai
 
 /** A correction autocorrect made (SPEC §6.3): the [original] typed word, its [corrected] form and the [separator] typed after it (space or punctuation), which Delete or the strip's undo slot brings back as typed. */
 data class Undo(val original: String, val corrected: String, val separator: String)
+
+/** What the strip asks to forget (SPEC §6.5): a learned [Word], or a [Pair]'s prediction (owner, 6 Dec 2026). */
+sealed interface Removal {
+    data class Word(val word: String) : Removal
+
+    data class Pair(val first: String, val second: String) : Removal
+}
 
 /**
  * The keyboard's state and its answers to touches (SPEC §3–§5, §9, §11): it feeds the touch machine, applies its effects to the field through [target], and holds what the keys area shows (the panel's keys and their places, Shift, the pressed keys, the preview, the popup, the trackpad). Free of Android's views, so its rules run in tests with a fake field.
@@ -268,9 +276,23 @@ class KeyboardController(
     /** The user's words, where the keyboard learns (SPEC §6.4); null until they're read (after the first unlock). Set by the keyboard service. */
     var userWords: UserWords? = null
 
-    /** A learned word the strip asks to forget (a long press on it, SPEC §6.5); null while it doesn't. */
-    var removing: String? by mutableStateOf(null)
+    /** The user's pairs of words, for next-word prediction (2d-2); null until read, as [userWords]. */
+    var userPairs: UserPairs? = null
+
+    /** What the strip asks to forget (a long press, SPEC §6.5); null while it doesn't. */
+    var removing: Removal? by mutableStateOf(null)
         private set
+
+    /** The words predicted after the last one (the user's pairs; owner, 6 Dec 2026), shown while no word is being typed. */
+    var predictions: List<Suggestion> by mutableStateOf(emptyList())
+        private set
+
+    /** The word [predictions] follow, and the predicted words as kept (cased for Shift when shown). */
+    private var predictedAfter: String? = null
+    private var predicted: List<String> = emptyList()
+
+    /** The last pair counted: its words, its language and where its second word started, so the same word ended again in the same place (taken up and changed) replaces it rather than counting twice (review). */
+    private var lastPair: Pair<Triple<String, String, String>, Int>? = null
 
     /** A word typed as is and not yet followed by another: its use counts once the next word is finished with it still there (SPEC §6.4). */
     private var pendingUse: Pair<String, String>? = null
@@ -308,6 +330,8 @@ class KeyboardController(
         expected.clear()
         pendingUse = null
         removing = null
+        predictions = emptyList()
+        predictedAfter = null
         composing = ""
         suggestions = Suggestions.NONE
         undo = null
@@ -372,13 +396,16 @@ class KeyboardController(
         expected.clear()
         selectionStart = start
         selectionEnd = end
-        // The cursor moved elsewhere: the word being typed stays as it is, the undo offer goes
+        // The cursor moved elsewhere: the word being typed stays as it is, the undo offer goes, the predictions are for the new place
         finishWord()
         undo = null
         autoSpace = false
+        removing = null
         // The cursor moved elsewhere: a space typed there is not a double space (review)
         lastSpace = null
         if (machine.active) capitalsStale = true else updateCapitals()
+        // After the capitals: the predictions take their Shift (review)
+        updatePredictions()
     }
 
     fun resize(width: Float, measures: Measures) {
@@ -587,6 +614,9 @@ class KeyboardController(
                 finishWord()
                 undo = null
                 autoSpace = false
+                removing = null
+                predictions = emptyList()
+                predicted = emptyList()
                 trackpad = true
                 selecting = false
                 pendingKeys = 0
@@ -605,8 +635,9 @@ class KeyboardController(
                 trackpad = false
                 selecting = false
                 pendingKeys = 0
-                // Shift for the cursor's new place (review)
+                // Shift and the predictions for the cursor's new place (review)
                 updateCapitals()
+                updatePredictions()
             }
             TouchEffect.SlideStarted -> showPanel(PanelKind.SYMBOLS)
             TouchEffect.SlideEnded -> showPanel(PanelKind.LETTERS)
@@ -619,6 +650,7 @@ class KeyboardController(
         undo = null
         toolsShown = false
         removing = null
+        predictions = emptyList()
         val picked = autoSpace
         autoSpace = false
         if (composes(typed)) {
@@ -724,6 +756,7 @@ class KeyboardController(
             corrected?.let { (original, correction) -> undo = Undo(original, correction, " ") }
             if (lettersAfterSpace) showPanel(PanelKind.LETTERS)
             updateCapitals()
+            updatePredictions()
             return
         }
         val last = lastSpace
@@ -740,6 +773,7 @@ class KeyboardController(
         }
         if (lettersAfterSpace) showPanel(PanelKind.LETTERS)
         updateCapitals()
+        updatePredictions()
     }
 
     /** Delete (SPEC §3.10): the selection, else the last character as people see it; Android's Delete key where the app gives no text. */
@@ -775,7 +809,9 @@ class KeyboardController(
                 }
             }
         }
+        removing = null
         updateCapitals()
+        updatePredictions()
     }
 
     /** Delete held long (SPEC §3.10): the word before the cursor with the spaces after it. */
@@ -783,6 +819,7 @@ class KeyboardController(
         lastSpace = null
         undo = null
         autoSpace = false
+        removing = null
         // The word being typed goes whole
         if (composing.isNotEmpty() && !hasSelection) {
             val length = composing.length
@@ -791,6 +828,7 @@ class KeyboardController(
             advance(-length)
             finishWord()
             updateCapitals()
+            updatePredictions()
             return
         }
         finishWord()
@@ -809,6 +847,7 @@ class KeyboardController(
             }
         }
         updateCapitals()
+        updatePredictions()
     }
 
     private fun deleteSelection(): Boolean {
@@ -828,13 +867,30 @@ class KeyboardController(
             updateCapitals()
             return
         }
+        // A prediction: the word and a space after the last one (2d-2)
+        if (slot.kind == Suggestion.Kind.PREDICTION) {
+            if (composing.isNotEmpty()) return
+            val first = predictedAfter
+            // The word before counts as kept, as when this one is typed (review)
+            confirmUse("")
+            target.batch { write(slot.word + " ") }
+            if (first != null && learning) userPairs?.record(first, slot.word, keyboard.tag, clock())
+            used(slot.word)
+            autoSpace = true
+            lastSpace = null
+            undo = null
+            updateCapitals()
+            updatePredictions()
+            return
+        }
         // Suggestions for an earlier form of the word aren't put in place of this one (review)
         if (composing.isEmpty() || suggestions.typed != composing) return
         val word = slot.word
         // The word before counts as kept, as when this one ends with a space (review)
         confirmUse(composing)
         // Its learnable form from the text as it is now, before it changes (a capital from the sentence's start; review)
-        val learnable = if (slot.kind == Suggestion.Kind.TYPED) learnable(word, textBefore(composing)) else null
+        val pickedBefore = textBefore(composing)
+        val learnable = if (slot.kind == Suggestion.Kind.TYPED) learnable(word, pickedBefore) else null
         target.batch {
             target.commit(word)
             advance(word.length - composing.length)
@@ -846,6 +902,7 @@ class KeyboardController(
         } else {
             used(word)
         }
+        recordPair(word, pickedBefore)
         pendingUse = null
         composing = ""
         suggestions = Suggestions.NONE
@@ -854,6 +911,7 @@ class KeyboardController(
         toolsShown = false
         if (lettersAfterSpace) showPanel(PanelKind.LETTERS)
         updateCapitals()
+        updatePredictions()
     }
 
     /** [typed] goes on (or starts) the word being typed: letters, and digits or an apostrophe inside a word, where the field takes suggestions and a dictionary ships; typed right after a word in the field, that word is taken up again (owner, 6 Dec 2026: a word begun on another keyboard). */
@@ -898,6 +956,8 @@ class KeyboardController(
     private fun endWord(autocorrect: Boolean): Pair<String, String>? {
         val word = composing
         confirmUse(word)
+        val before = textBefore(word)
+        val start = if (selectionStart >= 0) selectionStart - word.length else -1
         composing = ""
         suggestions = Suggestions.NONE
         val correction = if (autocorrect && word.lowercase(keyboard.locale) !in rejected) correctionFor(word) else null
@@ -905,12 +965,60 @@ class KeyboardController(
             target.commit(correction)
             advance(correction.length - word.length)
             used(correction)
+            recordPair(correction, before, start)
             word to correction
         } else {
             target.finishComposing()
             // Kept as typed: a use, once the next word shows it stayed
-            pendingUse = learnable(word, textBefore(word))?.let { it to keyboard.tag }
+            pendingUse = learnable(word, before)?.let { it to keyboard.tag }
+            recordPair(word, before, start)
             null
+        }
+    }
+
+    /** [second] typed right after a word of the same sentence ([before] is the text before it): the pair counts once more (2d-2). */
+    private fun recordPair(second: String, before: String?, start: Int = -1) {
+        val pairs = userPairs ?: return
+        if (!learning) return
+        val first = lastWordOf(before) ?: return
+        // The same place as the last pair's second word: that word was taken up and ended again (a typo fixed), it replaces the last count
+        lastPair?.let { (last, at) -> if (start >= 0 && at == start) pairs.unrecord(last.first, last.second, last.third) }
+        pairs.record(first, second, keyboard.tag, clock())
+        lastPair = Triple(first, second, keyboard.tag) to start
+    }
+
+    /** The word [text] ends with, then spaces only (the same sentence, no punctuation between); null when it ends otherwise. */
+    private fun lastWordOf(text: String?): String? {
+        if (text.isNullOrEmpty() || !text.last().isWhitespace() || text.endsWith("\n")) return null
+        val word = TextRules.lastWord(text.trimEnd(' '))
+        return word.takeIf { it.isNotEmpty() && it.first().isLetter() }
+    }
+
+    /** The words predicted after the word right before the cursor (and its space), where learning is on; none while a word is being typed (2d-2). */
+    private fun updatePredictions() {
+        val pairs = userPairs
+        val after = if (pairs != null && learning && composing.isEmpty() && !hasSelection) lastWordOf(target.before(WORD_CONTEXT)?.toString()) else null
+        if (pairs == null || after == null) {
+            predictions = emptyList()
+            predictedAfter = null
+            predicted = emptyList()
+            return
+        }
+        val languages = listOfNotNull(keyboard.tag, keyboard.partner?.tag)
+        predictedAfter = after
+        predicted = pairs.next(after, languages, PREDICTIONS)
+        casePredictions()
+    }
+
+    /** The predictions as Shift has them: a first capital where it's up (automatic capitals, a tap), all capitals with Caps lock (review: Casing.apply is for keys' labels). */
+    private fun casePredictions() {
+        predictions = predicted.map { word ->
+            val cased = when {
+                shift.mode == ShiftMode.LOCKED -> word.uppercase(keyboard.locale)
+                shift.upper -> word.replaceFirstChar { it.titlecase(keyboard.locale) }
+                else -> word
+            }
+            Suggestion(cased, Suggestion.Kind.PREDICTION, learned = true)
         }
     }
 
@@ -952,17 +1060,25 @@ class KeyboardController(
     /** A long press on a slot (SPEC §6.5): a learned word's offer to forget it; a dictionary's word, nothing. */
     fun askRemove(slot: Suggestion) {
         if (!slot.learned || !learning) return
+        val removal = if (slot.kind == Suggestion.Kind.PREDICTION) predictedAfter?.let { Removal.Pair(it, slot.word) } ?: return else Removal.Word(slot.word)
         feedback.longPress()
-        removing = slot.word
+        removing = removal
     }
 
     /** The strip's Remove: the word forgotten in every language of this keyboard, the suggestions again. */
     fun confirmRemove() {
-        val word = removing ?: return
+        val removal = removing ?: return
         removing = null
-        val words = userWords ?: return
-        for (tag in listOfNotNull(keyboard.tag, keyboard.partner?.tag)) words.remove(word, tag)
-        if (composing.isNotEmpty()) requestSuggestions()
+        val languages = listOfNotNull(keyboard.tag, keyboard.partner?.tag)
+        when (removal) {
+            is Removal.Word -> for (tag in languages) {
+                userWords?.remove(removal.word, tag)
+                // Its pairs go with it
+                userPairs?.removeWord(removal.word, tag)
+            }
+            is Removal.Pair -> userPairs?.remove(removal.first, removal.second, languages)
+        }
+        if (composing.isNotEmpty()) requestSuggestions() else updatePredictions()
     }
 
     fun cancelRemove() {
@@ -1007,6 +1123,7 @@ class KeyboardController(
         advance(offer.original.length - offer.corrected.length)
         rejected += offer.original.lowercase(keyboard.locale)
         learnable?.let { userWords?.learn(it, keyboard.tag, clock()) }
+        updatePredictions()
         return true
     }
 
@@ -1039,9 +1156,12 @@ class KeyboardController(
         // A word ended by Enter (a message sent, a line ended) is kept as typed: its use counts at once, no next word will show it (review)
         if (composing.isNotEmpty()) {
             confirmUse(composing)
-            learnable(composing, textBefore(composing))?.let { userWords?.use(it, keyboard.tag, clock()) }
+            val before = textBefore(composing)
+            learnable(composing, before)?.let { userWords?.use(it, keyboard.tag, clock()) }
+            recordPair(composing, before)
             pendingUse = null
         }
+        predictions = emptyList()
         finishWord()
         when {
             field.raw -> target.key(KeyEvent.KEYCODE_ENTER)
@@ -1232,6 +1352,8 @@ class KeyboardController(
     private fun shiftChanged() {
         shiftMode = if (shift.mode == ShiftMode.OFF && shift.upper) ShiftMode.ONCE else shift.mode
         if (shift.upper != builtUpper) build()
+        // The predictions follow Shift, as the letters (review)
+        if (predicted.isNotEmpty()) casePredictions()
     }
 
     /** Automatic capitals for the cursor's place (SPEC §3.3); the app is asked for its text only where the field wants capitals. */
@@ -1290,6 +1412,9 @@ class KeyboardController(
 
         /** Edits waiting for their report, at most (fast typing in a slow app). */
         private const val MAX_EXPECTED = 32
+
+        /** Words predicted at most, the strip's three slots. */
+        private const val PREDICTIONS = 3
 
         /** Punctuation that goes before a picked suggestion's space (SPEC §6.2). */
         private val SWAPPED_PUNCTUATION = setOf(".", ",", "!", "?", ";", ":")

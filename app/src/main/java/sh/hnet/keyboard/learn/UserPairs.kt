@@ -1,0 +1,116 @@
+package sh.hnet.keyboard.learn
+
+import kotlinx.serialization.Serializable
+
+/** A pair of words the user typed one after the other in a sentence (SPEC §6.4): the first and the second as written, their language, how often, when last (epoch milliseconds). */
+@Serializable
+data class UserPair(val first: String, val second: String, val language: String, val count: Int, val lastUsed: Long)
+
+/**
+ * The pairs of words the user types, for next-word prediction from them (owner, 6 Dec 2026: no dictionary has pairs under a license the project takes, the user's own typing has): a pair is predicted after the first word once it was typed [USES_TO_PREDICT] times. Pure and thread-safe, as [UserWords]; at most [MAX_PAIRS], the least recently used going first.
+ *
+ * Kept by recency (a map in access order: the eldest goes, no sorting) and indexed by the first word, so a prediction reads only that word's pairs (review: every space scanned and sorted them all).
+ */
+class UserPairs {
+    private val pairs = LinkedHashMap<Key, UserPair>(16, 0.75f, true)
+    private val byFirst = HashMap<First, MutableSet<Key>>()
+
+    @Volatile
+    var changes = 0L
+        private set
+
+    private data class First(val language: String, val first: String)
+
+    private data class Key(val language: String, val first: String, val second: String) {
+        val head get() = First(language, first)
+    }
+
+    private fun key(first: String, second: String, language: String) = Key(language, first.lowercase(), second.lowercase())
+
+    /** [first] followed by [second] once more, typed in [language] at [now]. */
+    @Synchronized
+    fun record(first: String, second: String, language: String, now: Long) {
+        if (first.isBlank() || second.isBlank()) return
+        val key = key(first, second, language)
+        val known = pairs[key]
+        put(key, UserPair(known?.first ?: first, known?.second ?: second, language, (known?.count ?: 0) + 1, now))
+        changes++
+        trim()
+    }
+
+    /** One count of [first] followed by [second] taken back (the second word replaced where it stood, so it wasn't a pair after all). */
+    @Synchronized
+    fun unrecord(first: String, second: String, language: String) {
+        val key = key(first, second, language)
+        val known = pairs[key] ?: return
+        if (known.count <= 1) drop(key) else pairs[key] = known.copy(count = known.count - 1)
+        changes++
+    }
+
+    /** The words predicted after [first] in [languages] (typed [USES_TO_PREDICT] times or more), the most frequent first, then the most recent; at most [limit]. */
+    @Synchronized
+    fun next(first: String, languages: List<String>, limit: Int): List<String> {
+        val lower = first.lowercase()
+        return languages.flatMap { language -> byFirst[First(language, lower)].orEmpty().mapNotNull { pairs[it] } }
+            .filter { it.count >= USES_TO_PREDICT }
+            .sortedWith(compareByDescending<UserPair> { it.count }.thenByDescending { it.lastUsed })
+            .map { it.second }
+            .distinctBy { it.lowercase() }
+            .take(limit)
+    }
+
+    /** [second] no longer predicted after [first] in any of [languages]. */
+    @Synchronized
+    fun remove(first: String, second: String, languages: List<String>) {
+        for (language in languages) if (drop(key(first, second, language))) changes++
+    }
+
+    /** Every pair with [word] in [language] forgotten (the word itself removed). */
+    @Synchronized
+    fun removeWord(word: String, language: String) {
+        val lower = word.lowercase()
+        val gone = pairs.keys.filter { it.language == language && (it.first == lower || it.second == lower) }
+        gone.forEach(::drop)
+        if (gone.isNotEmpty()) changes++
+    }
+
+    /** Every pair, the least recently used first. */
+    @Synchronized
+    fun all(): List<UserPair> = pairs.values.toList()
+
+    @Synchronized
+    fun replace(list: List<UserPair>) {
+        pairs.clear()
+        byFirst.clear()
+        for (pair in list.sortedBy { it.lastUsed }) if (pair.first.isNotBlank() && pair.second.isNotBlank() && pair.count > 0) put(key(pair.first, pair.second, pair.language), pair)
+        changes++
+        trim()
+    }
+
+    private fun put(key: Key, pair: UserPair) {
+        // Taken out and put back: the most recent at the end
+        pairs.remove(key)
+        pairs[key] = pair
+        byFirst.getOrPut(key.head) { HashSet() } += key
+    }
+
+    private fun drop(key: Key): Boolean {
+        if (pairs.remove(key) == null) return false
+        byFirst[key.head]?.let { keys ->
+            keys -= key
+            if (keys.isEmpty()) byFirst.remove(key.head)
+        }
+        return true
+    }
+
+    private fun trim() {
+        while (pairs.size > MAX_PAIRS) drop(pairs.keys.first())
+    }
+
+    companion object {
+        /** Times a pair is typed before it's predicted (owner, 6 Dec 2026). */
+        const val USES_TO_PREDICT = 2
+
+        const val MAX_PAIRS = 30_000
+    }
+}

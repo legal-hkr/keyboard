@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.text.htmlEncode
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.ime.KeyboardController
+import sh.hnet.keyboard.ime.Removal
 import sh.hnet.keyboard.suggest.Suggestion
 import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
 
@@ -48,11 +49,17 @@ import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
 fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: Float) {
     val suggestions = controller.suggestions
     val undo = controller.undo
-    // Right after a correction, before the next word: only the offer to undo it
-    val slots = if (undo != null && suggestions.middle == null) listOf(Suggestion(undo.original, Suggestion.Kind.TYPED), null, null) else listOf(suggestions.left, suggestions.middle, suggestions.right)
+    val predicted = controller.predictions
+    // No word being typed: the offer to undo a correction on the left, the predictions after the last word (2d-2) in the rest
+    val slots = if (suggestions.middle == null) {
+        val first = undo?.let { listOf(Suggestion(it.original, Suggestion.Kind.TYPED)) }.orEmpty()
+        (first + predicted).take(3).let { it + List(3 - it.size) { null } }
+    } else {
+        listOf(suggestions.left, suggestions.middle, suggestions.right)
+    }
     // A learned word's long press: the strip asks before forgetting it (SPEC §6.5; inline: a dialog from a keyboard sits over the app and loses the field)
-    controller.removing?.let { word ->
-        RemoveQuestion(word, height, dim, onCancel = controller::cancelRemove, onRemove = controller::confirmRemove)
+    controller.removing?.let { removal ->
+        RemoveQuestion(removal, height, dim, onCancel = controller::cancelRemove, onRemove = controller::confirmRemove)
         return
     }
     Row(
@@ -117,11 +124,19 @@ private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit,
     }
 }
 
-/** "Remove word from learned words?" with Cancel and Remove (SPEC §6.5: one line, the card pair's buttons). */
+/** "Remove word from learned words?" (or "Stop suggesting second after first?" for a prediction) with Cancel and Remove (SPEC §6.5: one line, the card pair's buttons). */
 @Composable
-private fun RemoveQuestion(word: String, height: Dp, dim: Float, onCancel: () -> Unit, onRemove: () -> Unit) {
-    val question = stringResource(R.string.msg_remove_learned_word)
-    val text = remember(question, word) { AnnotatedString.fromHtml(question.format(word.htmlEncode())) }
+private fun RemoveQuestion(removal: Removal, height: Dp, dim: Float, onCancel: () -> Unit, onRemove: () -> Unit) {
+    val word = stringResource(R.string.msg_remove_learned_word)
+    val pair = stringResource(R.string.msg_remove_prediction)
+    val text = remember(word, pair, removal) {
+        AnnotatedString.fromHtml(
+            when (removal) {
+                is Removal.Word -> word.format(removal.word.htmlEncode())
+                is Removal.Pair -> pair.format(removal.first.htmlEncode(), removal.second.htmlEncode())
+            },
+        )
+    }
     Row(
         modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 12.dp).dimmed(dim),
         verticalAlignment = Alignment.CenterVertically,

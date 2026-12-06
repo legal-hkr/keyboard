@@ -9,8 +9,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import sh.hnet.keyboard.backup.BackupManager
 import sh.hnet.keyboard.dictionary.BundledDictionaries
+import sh.hnet.keyboard.learn.LearnedStore
+import sh.hnet.keyboard.learn.UserPair
+import sh.hnet.keyboard.learn.UserPairs
+import sh.hnet.keyboard.learn.UserWord
 import sh.hnet.keyboard.learn.UserWords
-import sh.hnet.keyboard.learn.UserWordsStore
 import sh.hnet.keyboard.layout.LayoutStore
 
 /**
@@ -32,8 +35,12 @@ class KeyboardApplication : Application() {
     /** The user's words, one set for the keyboard and the app's pages; empty until read after the first unlock (the keyboard service reads them). */
     val userWords = UserWords()
 
-    /** Where the user's words are kept (credential-encrypted storage: only after the first unlock). */
-    val userWordsStore: UserWordsStore by lazy { UserWordsStore(this) }
+    /** The user's pairs of words, for next-word prediction (the same). */
+    val userPairs = UserPairs()
+
+    /** Where the user's words and pairs are kept (credential-encrypted storage: only after the first unlock). */
+    val userWordsStore by lazy { LearnedStore(this, "learned_words.json", UserWord.serializer()) }
+    val userPairsStore by lazy { LearnedStore(this, "learned_pairs.json", UserPair.serializer()) }
 
     /** The thread that reads and writes the user's words, one for the process: a keyboard service ended and started again never writes alongside the last one (review). */
     val storeThread: ExecutorService = Executors.newSingleThreadExecutor()

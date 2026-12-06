@@ -19,6 +19,9 @@ data class Suggestion(val word: String, val kind: Kind, val learned: Boolean = f
 
         /** Another word, put in only by a tap. */
         ALTERNATIVE,
+
+        /** A word predicted after the last one, from the user's pairs (no word being typed). */
+        PREDICTION,
     }
 }
 

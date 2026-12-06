@@ -99,6 +99,7 @@
     <string name="tooltip_tools">Tools</string>
     <string name="content_description_undo_correction">Undo correction (%1$s)</string>
     <string name="msg_remove_learned_word"><![CDATA[Remove <b>%s</b> from learned words?]]></string>
+    <string name="msg_remove_prediction"><![CDATA[Stop suggesting <b>%2$s</b> after <b>%1$s</b>?]]></string>
     <string name="content_description_one_handed_move_left">Move left</string>
     <string name="content_description_one_handed_move_right">Move right</string>
     <string name="content_description_one_handed_full">Full width</string>
