@@ -14,6 +14,7 @@ import org.junit.Test
 import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Side
 import sh.hnet.keyboard.input.Field
+import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.input.Privacy
 import sh.hnet.keyboard.input.ShiftMode
 import sh.hnet.keyboard.layout.BubbleMetrics
@@ -23,6 +24,8 @@ import sh.hnet.keyboard.layout.KeyKind
 import sh.hnet.keyboard.layout.LanguageChoice
 import sh.hnet.keyboard.layout.PanelKind
 import sh.hnet.keyboard.layout.PopupMetrics
+import sh.hnet.keyboard.ui.ime.keysHeight
+import sh.hnet.keyboard.ui.ime.pitch
 
 /** A field the controller types into: its text and selection, and the keys and actions it was sent. */
 private class FakeField(text: String = "") : TextTarget {
@@ -755,6 +758,26 @@ class KeyboardControllerTest {
         controller.update(controller.settings.copy(numberRow = true))
         controller.up(100, 50)
         assertEquals("", field.text.toString())
+    }
+
+    @Test
+    fun `split off keeps a large screen's letters whole and centered`() {
+        controller.resize(840f, MEASURES.copy(largeScreen = true))
+        start(InputType.TYPE_CLASS_TEXT)
+        assertEquals(2, controller.geometry!!.keys.count { it.key.kind == KeyKind.SPACE })
+        controller.update(controller.settings.copy(split = false))
+        val keys = controller.geometry!!.keys
+        assertEquals(1, keys.count { it.key.kind == KeyKind.SPACE })
+        assertEquals(120f, keys.minOf { it.touch.left }, 0.01f)
+    }
+
+    @Test
+    fun `the five heights give the keyboard's heights of SPEC 2-4`() {
+        start(InputType.TYPE_CLASS_TEXT)
+        // The keys area as the window sizes it, and the 48 dp strip
+        assertEquals(listOf(240f, 256f, 272f, 288f, 304f), KeyHeight.entries.map { keysHeight(controller, pitch(it, short = false)).value + 48f })
+        // A phone in landscape: 0.7 of the pitch (SPEC 10-1)
+        assertEquals(37.8f, pitch(KeyHeight.MEDIUM, short = true).value, 0.001f)
     }
 
     private companion object {

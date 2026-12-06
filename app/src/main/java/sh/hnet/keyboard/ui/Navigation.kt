@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 sealed interface Screen : NavKey {
     @Serializable data object Settings : Screen
     @Serializable data object SettingsTyping : Screen
+    @Serializable data object SettingsLook : Screen
     @Serializable data object SettingsFeel : Screen
     @Serializable data object SettingsLanguage : Screen
     @Serializable data object SettingsReset : Screen

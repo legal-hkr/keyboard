@@ -16,6 +16,7 @@ import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.input.KeyboardSettings
 import sh.hnet.keyboard.input.LONG_PRESS_MAX
 import sh.hnet.keyboard.input.LONG_PRESS_MIN
@@ -53,6 +54,8 @@ class Preferences(context: Context) {
     private val longPressKey = longPreferencesKey("long_press_delay")
     private val vibrationKey = stringPreferencesKey("vibration")
     private val soundKey = booleanPreferencesKey("key_sound")
+    private val heightKey = stringPreferencesKey("height")
+    private val splitKey = booleanPreferencesKey("split")
 
     /** The keys' settings (SPEC §16.2), each with its default until the user changes it. */
     val settings: Flow<KeyboardSettings> = data.map(::read)
@@ -69,6 +72,8 @@ class Preferences(context: Context) {
         prefs.keep(longPressKey, next.longPressMs, defaults.longPressMs)
         prefs.keep(vibrationKey, next.vibration.name, defaults.vibration.name)
         prefs.keep(soundKey, next.sound, defaults.sound)
+        prefs.keep(heightKey, next.height.name, defaults.height.name)
+        prefs.keep(splitKey, next.split, defaults.split)
     }
 
     private fun <T> MutablePreferences.keep(key: Stored.Key<T>, value: T, default: T) {
@@ -87,8 +92,13 @@ class Preferences(context: Context) {
             longPressMs = prefs[longPressKey]?.let { (it.coerceIn(LONG_PRESS_MIN, LONG_PRESS_MAX) / LONG_PRESS_STEP) * LONG_PRESS_STEP } ?: defaults.longPressMs,
             vibration = prefs[vibrationKey]?.let { name -> Vibration.entries.firstOrNull { it.name == name } } ?: defaults.vibration,
             sound = prefs[soundKey] ?: defaults.sound,
+            height = prefs[heightKey]?.let { name -> KeyHeight.entries.firstOrNull { it.name == name } } ?: defaults.height,
+            split = prefs[splitKey] ?: defaults.split,
         )
     }
+
+    /** The side alone (the Appearance page), so the mode the keyboard set meanwhile stays as it is (review). */
+    suspend fun setOneHandedSide(side: Side) = write { it[oneHandedSideKey] = side.name }
 
     suspend fun setOneHanded(value: OneHanded) = write {
         it[oneHandedKey] = value.on

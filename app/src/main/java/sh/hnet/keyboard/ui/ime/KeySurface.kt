@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -82,7 +83,7 @@ import sh.hnet.keyboard.ui.components.TooltipFilledTonalIconButton
  * The keys area (SPEC §1.4, §3): one pointer handler owns it all and hands every touch to the controller; the keys are drawn at their places with M3's roles, shapes and motion, then the key preview and the long-press popup over them, rising over the strip where they need to.
  */
 @Composable
-fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
+fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, interactive: Boolean = true) {
     var width by remember { mutableIntStateOf(0) }
     // Popup cells as wide as their words as drawn (Pause's "Czekanie"; the languages' names later)
     val measurer = rememberTextMeasurer()
@@ -104,7 +105,9 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
                 width = it.width
                 controller.resize(it.width.toFloat(), measures)
             }
-            .pointerInput(controller) {
+            // A preview takes no touch and says nothing: its keys and the one-handed buttons are a picture (review)
+            .then(if (!interactive) Modifier.clearAndSetSemantics {}.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } } else Modifier)
+            .then(if (interactive) Modifier.pointerInput(controller) {
                 // Fingers that came down on no key (the one-handed column, the split's gap) are left to what is there (its buttons); the others are taken in the first pass, before the buttons see them (a second finger on the trackpad; review)
                 val elsewhere = mutableSetOf<Long>()
                 awaitPointerEventScope {
@@ -127,7 +130,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp) {
                         }
                     }
                 }
-            },
+            } else Modifier),
     ) {
         val geometry = controller.geometry ?: return@Box
         val look = KeyLook(

@@ -5,6 +5,9 @@ import sh.hnet.keyboard.layout.LanguageChoice
 /** Vibration on key press (SPEC §16.2): none, Android's keyboard vibration, or the keyboard's own light or strong click. */
 enum class Vibration { OFF, SYSTEM, LIGHT, STRONG }
 
+/** The keyboard's height (SPEC §2.4): five steps, each a row pitch in dp. */
+enum class KeyHeight(val pitch: Int) { EXTRA_SHORT(46), SHORT(50), MEDIUM(54), TALL(58), EXTRA_TALL(62) }
+
 /**
  * The settings that change how the keys behave (SPEC §16.2), with their defaults; stored by [sh.hnet.keyboard.Preferences].
  */
@@ -20,6 +23,9 @@ data class KeyboardSettings(
     val vibration: Vibration = Vibration.SYSTEM,
     /** A click on key press, at the system's volume (SPEC §16.2). */
     val sound: Boolean = false,
+    val height: KeyHeight = KeyHeight.MEDIUM,
+    /** The letters split in two halves on a large screen (SPEC §10.2). */
+    val split: Boolean = true,
     /** The user's languages in the language key's order (SPEC §3.11): Polski and English by default. */
     val languages: List<LanguageChoice> = listOf(LanguageChoice("pl"), LanguageChoice("en")),
 )

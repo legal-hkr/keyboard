@@ -117,7 +117,7 @@ class KeyboardController(
     /** The phone wasn't unlocked since it started (SPEC §11). */
     var locked by mutableStateOf(false)
 
-    var settings = KeyboardSettings()
+    var settings by mutableStateOf(KeyboardSettings())
         private set
 
     var panel by mutableStateOf(PanelKind.LETTERS)
@@ -168,14 +168,6 @@ class KeyboardController(
 
     /** Called when the user changes one-handed mode, to keep it. */
     var onOneHanded: (OneHanded) -> Unit = {}
-
-    /** Split the keyboard on large screens (SPEC §10.2; its setting comes with the Settings pages). */
-    var split = true
-        set(value) {
-            if (value == field) return
-            field = value
-            place()
-        }
 
     /** When the touch machine next needs [tick]. */
     var deadline: Long? by mutableStateOf(null)
@@ -780,7 +772,7 @@ class KeyboardController(
         val metrics = measures.metrics
         var column: ClosedFloatingPointRange<Float>? = null
         val blocks = when {
-            measures.largeScreen && split && panel in SPLIT_PANELS -> {
+            measures.largeScreen && settings.split && panel in SPLIT_PANELS -> {
                 val (left, right) = Split.halves(rows)
                 val leftUnits = Split.units(left)
                 val rightUnits = Split.units(right)

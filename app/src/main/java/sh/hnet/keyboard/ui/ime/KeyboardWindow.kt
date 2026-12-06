@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.ime.Measures
+import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.layout.BubbleMetrics
 import sh.hnet.keyboard.layout.Metrics
 import sh.hnet.keyboard.layout.PanelKind
@@ -57,9 +58,9 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
     // Only a phone in landscape is shorter (SPEC §10.1); a large screen keeps its keys' height
     val short = landscape && !large
     val strip = if (short) STRIP_LANDSCAPE else STRIP
-    val pitch = if (short) PITCH * LANDSCAPE_FACTOR else PITCH
+    val pitch = pitch(controller.settings.height, short)
     val density = LocalDensity.current
-    val measures = remember(density, pitch, strip, large) { measures(density, pitch, strip, large) }
+    val measures = remember(density, pitch, strip, large) { keyboardMeasures(density, pitch, strip, large) }
     Column(Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(PREVIEW_ZONE))
         Column(
@@ -81,19 +82,26 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
             )
             // With a physical keyboard the keys stay hidden, but the editing panel opens from its tool
             if (keysShown || editing) {
-                // As tall as the panel's rows: four, or with the number row a fifth at 0.8 (SPEC §3.8)
-                val rows = controller.rows.sumOf { it.height.toDouble() }.toFloat().takeIf { it > 0f } ?: DEFAULT_ROWS
-                // The keys follow their layout's direction, not the phone's language (all shipped layouts run left to right; RTL layouts come with the languages' stage)
+                // The keys follow their layout's direction, not the phone's language (all shipped layouts run left to right)
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    KeySurface(controller, measures, PADDING + pitch * rows + PADDING)
+                    KeySurface(controller, measures, keysHeight(controller, pitch))
                 }
             }
         }
     }
 }
 
-/** The keys area's measures in pixels (SPEC §2.4, §3.1, §3.4, §3.5, §9.2). */
-private fun measures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Measures = with(density) {
+/** The row pitch for a height (SPEC §2.4), 0.7 of it on a phone in landscape (§10.1). */
+fun pitch(height: KeyHeight, short: Boolean): Dp = height.pitch.dp * (if (short) LANDSCAPE_FACTOR else 1f)
+
+/** The keys area's height: the panel's rows (four, or with the number row a fifth at 0.8, SPEC §3.8) with 4 dp above and below. */
+fun keysHeight(controller: KeyboardController, pitch: Dp): Dp {
+    val rows = controller.rows.sumOf { it.height.toDouble() }.toFloat().takeIf { it > 0f } ?: DEFAULT_ROWS
+    return PADDING + pitch * rows + PADDING
+}
+
+/** The keys area's measures in pixels (SPEC §2.4, §3.1, §3.4, §3.5, §9.2); the keyboard's and the Appearance page's preview. */
+fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Measures = with(density) {
     Measures(
         metrics = Metrics(rowPitch = pitch.toPx(), sidePadding = PADDING.toPx(), topPadding = PADDING.toPx(), bottomPadding = PADDING.toPx(), gapX = 4.dp.toPx(), gapY = 8.dp.toPx()),
         popup = PopupMetrics(cellHeight = 48.dp.toPx(), padding = 4.dp.toPx(), gap = 2.dp.toPx(), margin = 4.dp.toPx()),
@@ -165,8 +173,8 @@ private fun Strip(height: Dp, editing: Boolean, oneHanded: Boolean?, unlocked: B
 
 private val STRIP = 48.dp
 private val STRIP_LANDSCAPE = 40.dp
-private val PITCH = 54.dp
 private const val LANDSCAPE_FACTOR = 0.7f
 private val PADDING = 4.dp
 private const val DEFAULT_ROWS = 4f
-private const val LARGE_SCREEN_DP = 600
+/** Unfolded foldables and tablets: the smallest width from which a screen is large (SPEC §10.2). */
+const val LARGE_SCREEN_DP = 600

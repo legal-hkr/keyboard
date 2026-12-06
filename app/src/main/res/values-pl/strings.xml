@@ -128,4 +128,24 @@
     <string name="title_sound">Dźwięk przy naciśnięciu klawisza</string>
     <string name="label_value_on">wł.</string>
     <string name="label_value_off">wył.</string>
+
+    <!-- Stage 1h: Appearance -->
+    <string name="title_settings_look">Wygląd</string>
+    <string name="title_sample">Przykład</string>
+    <string name="desc_settings_look">Wysokość: %1$s</string>
+    <string name="title_height">Wysokość klawiatury</string>
+    <string name="label_height_extra_short">Bardzo niska</string>
+    <string name="label_height_short">Niska</string>
+    <string name="label_height_medium">Średnia</string>
+    <string name="label_height_tall">Wysoka</string>
+    <string name="label_height_extra_tall">Bardzo wysoka</string>
+    <string name="label_height_extra_short_value">bardzo niska</string>
+    <string name="label_height_short_value">niska</string>
+    <string name="label_height_medium_value">średnia</string>
+    <string name="label_height_tall_value">wysoka</string>
+    <string name="label_height_extra_tall_value">bardzo wysoka</string>
+    <string name="title_one_handed_side">Strona trybu jednej ręki</string>
+    <string name="label_left">Lewa</string>
+    <string name="label_right">Prawa</string>
+    <string name="title_split">Dzielona klawiatura na dużych ekranach</string>
 </resources>

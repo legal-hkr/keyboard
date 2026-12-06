@@ -43,6 +43,7 @@ import sh.hnet.keyboard.about.WhatsNew
 import sh.hnet.keyboard.setup.KeyboardSetup
 import sh.hnet.keyboard.ui.settings.AboutScreen
 import sh.hnet.keyboard.ui.settings.AppLicenseScreen
+import sh.hnet.keyboard.ui.settings.AppearanceScreen
 import sh.hnet.keyboard.ui.settings.FeelScreen
 import sh.hnet.keyboard.ui.settings.LanguageScreen
 import sh.hnet.keyboard.ui.settings.LicensesScreen
@@ -119,6 +120,7 @@ fun KeyboardApp() {
                 entry<Screen.Settings> {
                     SettingsRootScreen(
                         onOpenTyping = { stack.add(Screen.SettingsTyping) },
+                        onOpenLook = { stack.add(Screen.SettingsLook) },
                         onOpenFeel = { stack.add(Screen.SettingsFeel) },
                         onOpenLanguage = { stack.add(Screen.SettingsLanguage) },
                         onOpenReset = { stack.add(Screen.SettingsReset) },
@@ -135,6 +137,7 @@ fun KeyboardApp() {
                 }
                 entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
                 entry<Screen.SettingsTyping> { TypingScreen(onBack = back) }
+                entry<Screen.SettingsLook> { AppearanceScreen(onBack = back) }
                 entry<Screen.SettingsFeel> { FeelScreen(onBack = back) }
                 entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
                 entry<Screen.SettingsReset> { ResetScreen(onBack = back) }
