@@ -57,6 +57,7 @@ import sh.hnet.keyboard.ui.settings.FeelScreen
 import sh.hnet.keyboard.ui.settings.KeyboardLanguageScreen
 import sh.hnet.keyboard.ui.settings.LanguageScreen
 import sh.hnet.keyboard.ui.settings.LanguagesScreen
+import sh.hnet.keyboard.ui.settings.LearnedWordsScreen
 import sh.hnet.keyboard.ui.settings.LicensesScreen
 import sh.hnet.keyboard.ui.settings.ResetScreen
 import sh.hnet.keyboard.ui.settings.SettingsRootScreen
@@ -144,6 +145,7 @@ fun KeyboardApp() {
                         SettingsRootScreen(
                             onOpenLanguages = { stack.add(Screen.SettingsLanguages) },
                             onOpenTyping = { stack.add(Screen.SettingsTyping) },
+                            onOpenLearnedWords = { stack.add(Screen.SettingsLearnedWords) },
                             onOpenLook = { stack.add(Screen.SettingsLook) },
                             onOpenFeel = { stack.add(Screen.SettingsFeel) },
                             onOpenLanguage = { stack.add(Screen.SettingsLanguage) },
@@ -164,6 +166,7 @@ fun KeyboardApp() {
                     entry<Screen.SettingsLanguages> { LanguagesScreen(onBack = back, onOpenLanguage = { stack.add(Screen.SettingsKeyboardLanguage(it)) }) }
                     entry<Screen.SettingsKeyboardLanguage> { KeyboardLanguageScreen(it.tag, onBack = back) }
                     entry<Screen.SettingsTyping> { TypingScreen(onBack = back) }
+                    entry<Screen.SettingsLearnedWords> { LearnedWordsScreen(onBack = back) }
                     entry<Screen.SettingsLook> { AppearanceScreen(onBack = back) }
                     entry<Screen.SettingsFeel> { FeelScreen(onBack = back) }
                     entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }

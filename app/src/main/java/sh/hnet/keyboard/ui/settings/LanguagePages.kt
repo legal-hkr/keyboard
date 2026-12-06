@@ -71,13 +71,13 @@ import sh.hnet.keyboard.ui.components.settingsRowColors
 
 /** The layout files, shared with the keyboard. */
 @Composable
-private fun layoutStore(): LayoutStore = (LocalContext.current.applicationContext as KeyboardApplication).layouts
+internal fun layoutStore(): LayoutStore = (LocalContext.current.applicationContext as KeyboardApplication).layouts
 
 /** The phone's language, not the app's own: the pairing follows it (SPEC §3.11). */
 private fun phoneLanguage(): String = Resources.getSystem().configuration.locales[0].language
 
 /** A language's own name ("Polski", "English"). */
-private fun LayoutStore.name(tag: String): String = keyboardFor(tag).name
+internal fun LayoutStore.name(tag: String): String = keyboardFor(tag).name
 
 /** The Languages and layouts row's summary: the languages' own names in the user's order ("Polski, English"). */
 @Composable

@@ -1,6 +1,9 @@
 package sh.hnet.keyboard
 
 import android.app.Application
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.util.Log
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -33,7 +36,7 @@ class KeyboardApplication : Application() {
     val dictionaries: BundledDictionaries by lazy { BundledDictionaries(assets) }
 
     /** The user's words, one set for the keyboard and the app's pages; empty until read after the first unlock (the keyboard service reads them). */
-    val userWords = UserWords()
+    val userWords = UserWords().also { words -> words.onChange = { learnedChanges.value = words.changes } }
 
     /** The user's pairs of words, for next-word prediction (the same). */
     val userPairs = UserPairs()
@@ -44,4 +47,84 @@ class KeyboardApplication : Application() {
 
     /** The thread that reads and writes the user's words, one for the process: a keyboard service ended and started again never writes alongside the last one (review). */
     val storeThread: ExecutorService = Executors.newSingleThreadExecutor()
+
+    private val mainThread = Handler(Looper.getMainLooper())
+
+    /** The learned words and pairs as read: null until read; each part false where its file couldn't be read (then nothing is saved over it, and the next [readLearned] tries that part again; review). Main thread. */
+    var learnedRead: Pair<Boolean, Boolean>? = null
+        private set
+
+    /** The learned words' [UserWords.changes], for the pages to follow the keyboard's learning (review: the list and the root's count went stale). */
+    val learnedChanges = MutableStateFlow(0L)
+
+    private val waiting = ArrayList<(Pair<Boolean, Boolean>) -> Unit>()
+    private var savedWords = -1L
+    private var savedPairs = -1L
+
+    /**
+     * Reads the learned words and pairs (the keyboard after the first unlock, or the Learned words page) off the main thread, each part once for the process once it could be read, then [done] on the main thread with whether each part is there. Only once the phone is unlocked (their files are credential-encrypted).
+     */
+    fun readLearned(done: (Pair<Boolean, Boolean>) -> Unit) {
+        val known = learnedRead
+        if (known != null && known.first && known.second) return done(known)
+        waiting += done
+        if (waiting.size > 1) return
+        val readWords = known?.first != true
+        val readPairs = known?.second != true
+        storeThread.execute {
+            val words = if (readWords) userWordsStore.read() else null
+            val pairs = if (readPairs) userPairsStore.read() else null
+            mainThread.post {
+                if (words != null) {
+                    userWords.replace(words)
+                    savedWords = userWords.changes
+                }
+                if (pairs != null) {
+                    userPairs.replace(pairs)
+                    savedPairs = userPairs.changes
+                }
+                val read = (known?.first == true || words != null) to (known?.second == true || pairs != null)
+                learnedRead = read
+                waiting.toList().forEach { it(read) }
+                waiting.clear()
+            }
+        }
+    }
+
+    /** Every pair forgotten, its file too where it couldn't be read (Forget all learned words: the pairs go with the words, owner 6 Dec 2026; review: an unread file would bring them back). Main thread. */
+    fun forgetPairs() {
+        userPairs.clear()
+        val read = learnedRead ?: return
+        if (!read.second) {
+            learnedRead = read.first to true
+            savedPairs = -1
+        }
+    }
+
+    /** Saves the learned words and pairs that changed since the last save (each part only where it was read), off the main thread; a failed save is tried again next time. Main thread. */
+    fun saveLearned() {
+        val read = learnedRead ?: return
+        val words = userWords.changes
+        if (read.first && words != savedWords) {
+            savedWords = words
+            val list = userWords.all()
+            storeThread.execute {
+                if (!userWordsStore.write(list)) {
+                    Log.e("Keyboard", "Learned words can't be saved")
+                    mainThread.post { if (savedWords == words) savedWords = -1 }
+                }
+            }
+        }
+        val pairs = userPairs.changes
+        if (read.second && pairs != savedPairs) {
+            savedPairs = pairs
+            val list = userPairs.all()
+            storeThread.execute {
+                if (!userPairsStore.write(list)) {
+                    Log.e("Keyboard", "Learned pairs can't be saved")
+                    mainThread.post { if (savedPairs == pairs) savedPairs = -1 }
+                }
+            }
+        }
+    }
 }

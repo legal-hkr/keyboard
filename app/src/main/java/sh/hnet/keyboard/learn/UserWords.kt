@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
  * A word of the user's (SPEC §6.4): as it's written (a capital only where it belongs to the word), the language it was typed in, its kept uses, whether it's learned (offered and taken as a word) or only seen once so far, and when it was last used (epoch milliseconds).
  */
 @Serializable
-data class UserWord(val word: String, val language: String, val uses: Int, val learned: Boolean, val lastUsed: Long)
+data class UserWord(val word: String, val language: String, val uses: Int, val learned: Boolean, val lastUsed: Long, val manual: Boolean = false)
 
 /**
  * The words the keyboard learns from what the user types (SPEC §6.4, owner's choice of 6 Dec 2026): a word not in the dictionaries is learned on its second kept use, or at once when the user undoes its correction or picks it as typed; learned words are offered and never corrected away. Pure and thread-safe (the keyboard's thread records, the suggestions' thread reads); [changes] counts the changes, so the keyboard knows when to save.
@@ -23,6 +23,15 @@ class UserWords {
     var changes = 0L
         private set
 
+    /** Called after every change (the Learned words page and the root's count follow the keyboard's learning; review). */
+    @Volatile
+    var onChange: (() -> Unit)? = null
+
+    private fun changed() {
+        changes++
+        onChange?.invoke()
+    }
+
     private data class Key(val language: String, val lower: String)
 
     private fun key(word: String, language: String) = Key(language, word.lowercase())
@@ -34,8 +43,8 @@ class UserWords {
         val known = words[key]
         val uses = (known?.uses ?: 0) + 1
         val learned = known?.learned == true || uses >= USES_TO_LEARN
-        words[key] = UserWord(known?.word ?: word, language, uses, learned, now)
-        changes++
+        words[key] = UserWord(known?.word ?: word, language, uses, learned, now, manual = known?.manual == true)
+        changed()
         trim()
         return learned && known?.learned != true
     }
@@ -45,16 +54,41 @@ class UserWords {
     fun learn(word: String, language: String, now: Long) {
         val key = key(word, language)
         val known = words[key]
-        words[key] = UserWord(known?.word ?: word, language, maxOf(known?.uses ?: 0, USES_TO_LEARN), true, now)
-        changes++
+        words[key] = UserWord(known?.word ?: word, language, maxOf(known?.uses ?: 0, USES_TO_LEARN), true, now, manual = known?.manual == true)
+        changed()
         trim()
+    }
+
+    /** [word] added by hand on the Learned words page (SPEC §16.2): learned at once, marked as added. */
+    @Synchronized
+    fun add(word: String, language: String, now: Long) {
+        val key = key(word, language)
+        val known = words[key]
+        // Spelled as the user typed it here: an addition by hand sets the word's capitals (review)
+        words[key] = UserWord(word, language, maxOf(known?.uses ?: 0, USES_TO_LEARN), true, now, manual = true)
+        changed()
+        trim()
+    }
+
+    /** [word] put back as it was (the page's Undo after a removal). */
+    @Synchronized
+    fun restore(word: UserWord) {
+        words[key(word.word, word.language)] = word
+        changed()
+    }
+
+    /** Every word forgotten (the page's Forget all learned words). */
+    @Synchronized
+    fun clear() {
+        words.clear()
+        changed()
     }
 
     /** [word] forgotten in [language]; true when it was learned. */
     @Synchronized
     fun remove(word: String, language: String): Boolean {
         val removed = words.remove(key(word, language)) ?: return false
-        changes++
+        changed()
         return removed.learned
     }
 
@@ -75,7 +109,7 @@ class UserWords {
     fun replace(list: List<UserWord>) {
         words.clear()
         for (word in list) if (word.word.isNotBlank() && word.uses > 0) words[key(word.word, word.language)] = word
-        changes++
+        changed()
         trim()
     }
 

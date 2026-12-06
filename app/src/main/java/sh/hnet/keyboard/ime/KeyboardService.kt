@@ -301,59 +301,17 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     private val app get() = application as KeyboardApplication
 
-    /** The user's words' and pairs' changes as last saved. */
-    private var savedChanges = -1L
-    private var savedPairChanges = -1L
-
-    /** Reads the user's words once the phone is unlocked (their file is in credential-encrypted storage), off the main thread; the keyboard learns from then on (SPEC §11). */
+    /** Reads the user's words and pairs once the phone is unlocked (their files are in credential-encrypted storage), through the app (the Learned words page may have read them already); the keyboard learns from then on (SPEC §11). Each part where its file could be read: one that can't be leaves that part off, and nothing is saved over it (review). */
     private fun readUserWords() {
         if (controller.userWords != null) return
-        app.storeThread.execute {
-            val words = app.userWordsStore.read()
-            val pairs = app.userPairsStore.read()
-            mainThread.post {
-                // Each file on its own: one that can't be read leaves its part off this time (no predictions, or no learning), and nothing is saved over it (review)
-                if (pairs != null) {
-                    if (app.userPairs.changes == 0L) app.userPairs.replace(pairs)
-                    savedPairChanges = app.userPairs.changes
-                    controller.userPairs = app.userPairs
-                }
-                if (words != null) {
-                    // Read once per process: the app's pages may have read them already
-                    if (app.userWords.changes == 0L) app.userWords.replace(words)
-                    savedChanges = app.userWords.changes
-                    controller.userWords = app.userWords
-                }
-            }
+        app.readLearned { (words, pairs) ->
+            if (pairs) controller.userPairs = app.userPairs
+            if (words) controller.userWords = app.userWords
         }
     }
 
-    /** Saves the user's words where they changed since the last save, off the main thread. */
-    private fun saveUserWords() {
-        val changes = app.userWords.changes
-        if (controller.userWords != null && changes != savedChanges) {
-            savedChanges = changes
-            val words = app.userWords.all()
-            app.storeThread.execute {
-                if (!app.userWordsStore.write(words)) {
-                    Log.e(TAG, "Learned words can't be saved")
-                    // Tried again at the next hide (review)
-                    mainThread.post { if (savedChanges == changes) savedChanges = -1 }
-                }
-            }
-        }
-        val pairChanges = app.userPairs.changes
-        if (controller.userPairs != null && pairChanges != savedPairChanges) {
-            savedPairChanges = pairChanges
-            val pairs = app.userPairs.all()
-            app.storeThread.execute {
-                if (!app.userPairsStore.write(pairs)) {
-                    Log.e(TAG, "Learned pairs can't be saved")
-                    mainThread.post { if (savedPairChanges == pairChanges) savedPairChanges = -1 }
-                }
-            }
-        }
-    }
+    /** Saves what was learned since the last save (the app's one store thread). */
+    private fun saveUserWords() = app.saveLearned()
 
     private val suggestThread = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())

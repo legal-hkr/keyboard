@@ -176,6 +176,26 @@
     <string name="msg_language_removed"><![CDATA[<b>%s</b> removed]]></string>
     <string name="desc_layout_polish_programmers">QWERTY, Polish programmer’s</string>
     <string name="button_undo">Undo</string>
+    <!-- Stage 2e-2: Learned words -->
+    <string name="title_learned_words">Learned words</string>
+    <string name="hint_search_words">Search learned words</string>
+    <string name="msg_word_removed"><![CDATA[<b>%s</b> removed]]></string>
+    <string name="button_add_word">Add word</string>
+    <string name="title_add_word">Add a word</string>
+    <string name="hint_word">Word</string>
+    <string name="error_one_word">Enter one word without spaces</string>
+    <string name="button_forget_learned">Forget all learned words</string>
+    <string name="title_forget_learned">Forget all learned words?</string>
+    <string name="msg_forget_learned">Bundled dictionaries stay. Words you added manually will be forgotten too.</string>
+    <string name="button_forget">Forget</string>
+    <string name="msg_learned_empty">Words the keyboard learns appear here.</string>
+    <string name="msg_learned_unreadable">Learned words can’t be read.</string>
+    <string name="label_added_manually">Added manually</string>
+    <string name="content_description_clear_search">Clear search</string>
+    <plurals name="desc_learned_words">
+        <item quantity="one">%d word</item>
+        <item quantity="other">%d words</item>
+    </plurals>
     <string name="button_add">Add</string>
     <string name="label_remove">Remove</string>
     <string name="label_move_up">Move up</string>

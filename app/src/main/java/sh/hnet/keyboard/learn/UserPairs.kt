@@ -74,6 +74,14 @@ class UserPairs {
         if (gone.isNotEmpty()) changes++
     }
 
+    /** Every pair forgotten (with the learned words). */
+    @Synchronized
+    fun clear() {
+        pairs.clear()
+        byFirst.clear()
+        changes++
+    }
+
     /** Every pair, the least recently used first. */
     @Synchronized
     fun all(): List<UserPair> = pairs.values.toList()

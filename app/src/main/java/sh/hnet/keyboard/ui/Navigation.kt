@@ -10,6 +10,7 @@ sealed interface Screen : NavKey {
     @Serializable data object SettingsLanguages : Screen
     @Serializable data class SettingsKeyboardLanguage(val tag: String) : Screen
     @Serializable data object SettingsTyping : Screen
+    @Serializable data object SettingsLearnedWords : Screen
     @Serializable data object SettingsLook : Screen
     @Serializable data object SettingsFeel : Screen
     @Serializable data object SettingsLanguage : Screen

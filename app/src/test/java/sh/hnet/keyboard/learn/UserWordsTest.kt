@@ -38,6 +38,32 @@ class UserWordsTest {
     }
 
     @Test
+    fun `a word added by hand is learned and marked, one removed comes back with Undo, all can be forgotten`() {
+        val words = UserWords()
+        words.add("Kasiulka", "pl", 1)
+        val added = words.learned("pl").single()
+        assertTrue(added.manual)
+        // Typing it keeps the mark (review); adding it sets its capitals
+        words.use("kasiulka", "pl", 2)
+        assertTrue(words.learned("pl").single().manual)
+        words.add("KasiulkA", "pl", 3)
+        assertEquals("KasiulkA", words.learned("pl").single().word)
+        words.add("Kasiulka", "pl", 1)
+        val added2 = words.learned("pl").single()
+        words.remove("Kasiulka", "pl")
+        assertFalse(words.isLearned("Kasiulka", "pl"))
+        words.restore(added2)
+        assertEquals(added2, words.learned("pl").single())
+        words.learn("zolwik", "en", 2)
+        words.clear()
+        assertTrue(words.all().isEmpty())
+        val pairs = UserPairs()
+        repeat(2) { pairs.record("a", "b", "pl", it.toLong()) }
+        pairs.clear()
+        assertTrue(pairs.next("a", listOf("pl"), 3).isEmpty())
+    }
+
+    @Test
     fun `words seen once are kept within a limit, the least recently used going first`() {
         val words = UserWords()
         repeat(UserWords.MAX_SEEN + 10) { words.use("w$it", "pl", it.toLong()) }
