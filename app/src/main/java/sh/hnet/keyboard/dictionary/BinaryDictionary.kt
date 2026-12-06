@@ -349,7 +349,7 @@ class BinaryDictionary private constructor(private val buffer: ByteBuffer, val a
         const val DESCRIPTION = "description"
         private const val CODE_POINT_TABLE = "codePointTable"
 
-        private const val MAGIC = 0x9BC13AFE.toInt()
+        internal const val MAGIC = 0x9BC13AFE.toInt()
         const val VERSION = 202
 
         private const val MASK_CHILDREN_ADDRESS = 0xC0

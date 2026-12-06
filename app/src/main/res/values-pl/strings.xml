@@ -191,6 +191,13 @@
     <string name="msg_dictionary_added">Dodano słownik</string>
     <string name="msg_dictionary_removed">Usunięto słownik</string>
     <string name="content_description_more">Więcej opcji</string>
+    <plurals name="desc_word_list">
+        <item quantity="one">Lista słów, %,d słowo</item>
+        <item quantity="few">Lista słów, %,d słowa</item>
+        <item quantity="many">Lista słów, %,d słów</item>
+        <item quantity="other">Lista słów, %,d słowa</item>
+    </plurals>
+    <string name="label_adding_dictionary">Dodawanie…</string>
     <!-- Stage 2e-3: backup of the data, the language per app -->
     <string name="title_remember_per_app">Zapamiętuj język dla każdej aplikacji</string>
     <string name="desc_remember_per_app">W każdej aplikacji klawiatura otwiera się w ostatnio używanym tam języku</string>

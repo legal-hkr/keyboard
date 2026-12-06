@@ -193,6 +193,11 @@
     <string name="msg_dictionary_added">Dictionary added</string>
     <string name="msg_dictionary_removed">Dictionary removed</string>
     <string name="content_description_more">More options</string>
+    <plurals name="desc_word_list">
+        <item quantity="one">Word list, %,d word</item>
+        <item quantity="other">Word list, %,d words</item>
+    </plurals>
+    <string name="label_adding_dictionary">Adding…</string>
     <!-- Stage 2e-3: backup of the data, the language per app -->
     <string name="title_remember_per_app">Remember language for each app</string>
     <string name="desc_remember_per_app">The keyboard opens in the language last used in each app</string>

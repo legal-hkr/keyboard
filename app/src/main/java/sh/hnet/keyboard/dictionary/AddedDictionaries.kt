@@ -8,6 +8,7 @@ import android.util.Log
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
@@ -21,7 +22,10 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /** A dictionary added from a file: the file's name as picked, when it was added (epoch milliseconds), and what its header says. */
-data class AddedDictionary(val fileName: String, val added: Long, val description: String?, val date: Long?, val version: String?, val license: String?)
+data class AddedDictionary(val fileName: String, val added: Long, val description: String?, val date: Long?, val version: String?, val license: String?, val words: Int? = null) {
+    /** Added from a word list (the number of its words). */
+    val wordList: Boolean get() = words != null
+}
 
 /**
  * The dictionaries added from files (SPEC §3.12; owner, 6 Dec 2026: only for a language without a bundled one, one per language, removed before another is added): a `.dict` file in AOSP's format version 202, copied into the keyboard's credential-encrypted storage (`files/dictionaries/<language>.dict`, with what's known of it beside it), so it's there only once the phone was unlocked. Not in a backup (the user has the file). [changes] moves at every addition and removal, for the keyboard to build its suggestions again.
@@ -47,6 +51,22 @@ class AddedDictionaries(context: Context) {
         /** Couldn't be read or copied (the provider, a full disk). */
         data class Failed(val details: String) : Added
     }
+
+    private val _adding = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The languages whose dictionary is being added now (a word list takes seconds): their page shows Adding…, Add waits. */
+    val adding: StateFlow<Set<String>> = _adding.asStateFlow()
+
+    private fun claim(language: String): Boolean {
+        var claimed = false
+        _adding.update { set ->
+            claimed = language !in set
+            if (claimed) set + language else set
+        }
+        return claimed
+    }
+
+    private fun release(language: String) = _adding.update { it - language }
 
     /** Credential-encrypted storage is readable: the phone was unlocked since it started. */
     private val unlocked: Boolean get() = app.getSystemService(UserManager::class.java).isUserUnlocked
@@ -82,6 +102,7 @@ class AddedDictionaries(context: Context) {
             date = attributes["date"]?.toLongOrNull(),
             version = attributes["version"]?.takeIf { it.isNotBlank() },
             license = (attributes["license"] ?: attributes["License"])?.takeIf { it.isNotBlank() },
+            words = attributes[WORD_LIST]?.toIntOrNull(),
         )
     }
 
@@ -93,6 +114,8 @@ class AddedDictionaries(context: Context) {
      */
     suspend fun add(language: String, uri: Uri): Added = withContext(Dispatchers.IO) {
         if (!unlocked) return@withContext Added.Failed("Locked")
+        // One at a time for a language: two would share the temporary file, or the second replace the first without Remove (review)
+        if (!claim(language)) return@withContext Added.Failed("Already adding")
         folder.mkdirs()
         val temporary = File(folder, "$language.tmp")
         try {
@@ -111,6 +134,23 @@ class AddedDictionaries(context: Context) {
                 }
             }
             if (!copied) return@withContext Added.NotDictionary("Larger than ${MAX_BYTES / 1_048_576} MB")
+            // Not a .dict: a word list, written as one where it lies (SPEC §3.12)
+            if (!isBinary(temporary)) {
+                if (temporary.length() > MAX_LIST_BYTES) return@withContext Added.NotDictionary("A word list larger than ${MAX_LIST_BYTES / 1_048_576} MB")
+                when (val list = WordList.parse(temporary.readBytes())) {
+                    is WordList.Parsed.NotList -> return@withContext Added.NotDictionary(list.details)
+                    is WordList.Parsed.Words -> try {
+                        temporary.writeBytes(DictionaryWriter.write(list.words, mapOf(
+                            BinaryDictionary.LOCALE to language,
+                            "date" to (System.currentTimeMillis() / 1000).toString(),
+                            WORD_LIST to list.words.size.toString(),
+                        )))
+                    } catch (e: IllegalArgumentException) {
+                        // Past the format's limits (an array, an offset): a list too large, not a failing provider (review)
+                        return@withContext Added.NotDictionary(e.message ?: "Too large")
+                    }
+                }
+            }
             val refused = try {
                 verify(map(temporary), language)
             } catch (e: DictionaryFormatException) {
@@ -135,8 +175,12 @@ class AddedDictionaries(context: Context) {
         } catch (e: RuntimeException) {
             // A provider's own refusal across Binder: reported, not a crash
             Added.Failed(e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
+        } catch (_: OutOfMemoryError) {
+            // A list too large to turn into a dictionary here: refused, not the keyboard's process gone (review)
+            Added.NotDictionary("Too large to read")
         } finally {
             temporary.delete()
+            release(language)
         }
     }
 
@@ -151,6 +195,12 @@ class AddedDictionaries(context: Context) {
     }
 
     private fun dictionaryFile(language: String) = File(folder, "$language.dict")
+
+    /** The file begins as an AOSP binary dictionary does (any version: a later one is refused as such, not read as text). */
+    private fun isBinary(file: File): Boolean = file.inputStream().use { input ->
+        val head = ByteArray(4)
+        input.readNBytes(head, 0, 4) == 4 && ByteBuffer.wrap(head).int == BinaryDictionary.MAGIC
+    }
 
     private fun infoFile(language: String) = File(folder, "$language.json")
 
@@ -203,6 +253,12 @@ class AddedDictionaries(context: Context) {
         private const val MAX_BYTES = 64L * 1_048_576
 
         private const val WALK_NODES = 20_000
+
+        /** A word list is read whole: a few MB for a language (AOSP's German as a list is 2.5 MB). */
+        private const val MAX_LIST_BYTES = 16L * 1_048_576
+
+        /** The header attribute a dictionary written from a word list carries: its number of words. */
+        private const val WORD_LIST = "wordList"
 
         private val json = Json { ignoreUnknownKeys = true }
     }

@@ -13,6 +13,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarDuration
@@ -24,10 +25,14 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +74,9 @@ fun DictionaryGroup(tag: String, bundled: Boolean, languageName: String) {
     val loaded by produceState<Loaded?>(null, changes, tag, bundled) { value = Loaded(if (bundled) null else withContext(Dispatchers.IO) { added.info(tag) }) }
     var errorShown by rememberSaveable(stateSaver = ErrorDetails.saver) { mutableStateOf(null) }
     var menu by remember { mutableStateOf(false) }
+    // A word list is turned into a dictionary as it's added: a few seconds for a language's; kept by the store, so leaving the page and coming back still shows it (review)
+    val addingNow by added.adding.collectAsStateWithLifecycle()
+    val adding = tag in addingNow
     val show = stringResource(R.string.button_show)
     val addedText = stringResource(R.string.msg_dictionary_added)
     val removedText = stringResource(R.string.msg_dictionary_removed)
@@ -117,7 +125,9 @@ fun DictionaryGroup(tag: String, bundled: Boolean, languageName: String) {
                     leadingContent = { RowIcon(R.drawable.ic_dictionary) },
                     supportingContent = {
                         Column {
-                            val about = listOfNotNull(file.description, file.date?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000)) }).joinToString(", ")
+                            // A word list says so with its number of words; a .dict, its header's description and date
+                            val about = if (file.wordList) pluralStringResource(R.plurals.desc_word_list, file.words ?: 0, file.words ?: 0)
+                            else listOfNotNull(file.description, file.date?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it * 1000)) }).joinToString(", ")
                             if (about.isNotEmpty()) Text(about)
                             file.license?.let { Text(stringResource(R.string.label_dictionary_license, it)) }
                         }
@@ -161,12 +171,19 @@ fun DictionaryGroup(tag: String, bundled: Boolean, languageName: String) {
                     }
                 }
                 row { shapes ->
+                    val addingText = stringResource(R.string.label_adding_dictionary)
                     SegmentedListItem(
-                        // Any file: a .dict has no type of its own; the file is checked when picked
+                        // Any file: a .dict or a word list has no type of its own; the file is checked when picked
                         onClick = { picker.launch(arrayOf("*/*")) },
+                        enabled = !adding,
                         shapes = shapes,
                         colors = settingsRowColors(),
-                        leadingContent = { RowIcon(R.drawable.ic_upload_file) },
+                        leadingContent = {
+                            if (adding) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(40.dp)) }
+                            else RowIcon(R.drawable.ic_upload_file)
+                        },
+                        supportingContent = if (adding) ({ Text(addingText) }) else null,
+                        modifier = Modifier.semantics { if (adding) stateDescription = addingText },
                     ) {
                         Text(stringResource(R.string.button_add_dictionary))
                     }
