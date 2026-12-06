@@ -23,6 +23,18 @@ class SplitTest {
     }
 
     @Test
+    fun `German's eleven pitches split where German split keyboards do, the layout saying so (review)`() {
+        val (left, right) = Split.halves(Panels.build(Fixtures.input(layout = "qwertz_de", numberRow = true)))
+        assertEquals(listOf("1", "2", "3", "4", "5"), texts(left[0]))
+        assertEquals(listOf("q", "w", "e", "r", "t"), texts(left[1]))
+        assertEquals(listOf("z", "u", "i", "o", "p", "ü"), texts(right[1]))
+        assertEquals(listOf("a", "s", "d", "f", "g"), texts(left[2]))
+        assertEquals(listOf("h", "j", "k", "l", "ö", "ä"), texts(right[2]))
+        assertEquals(listOf("SHIFT", "y", "x", "c", "v"), texts(left[3]))
+        assertEquals(listOf("b", "n", "m", "DELETE"), texts(right[3]))
+    }
+
+    @Test
     fun `the halves keep the rows' stagger`() {
         val (left, right) = halves
         assertEquals(listOf(0f, 0.5f, 0f), left.take(3).map { it.start })

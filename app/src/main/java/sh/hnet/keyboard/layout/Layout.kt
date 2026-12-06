@@ -11,6 +11,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
@@ -75,6 +76,8 @@ data class LayoutSpec(
     val letters: Set<String> = emptySet(),
     val period: PeriodPopup = PeriodPopup(),
     val rtl: Boolean = false,
+    /** Keys in the split keyboard's left half, row by row, where the middle alone doesn't say (German's eleven pitches: T | Z, G | H, V | B, as on German split keyboards); null: by the middle. */
+    val split: List<Int>? = null,
 )
 
 /** The languages shipped and the layouts each can take, the first one its default (`assets/layouts/languages.json`). */
@@ -109,6 +112,7 @@ object LayoutParser {
             letters = (root["letters"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty().toSet(),
             period = root["period"]?.let { json.decodeFromJsonElement(PeriodPopup.serializer(), it) } ?: PeriodPopup(),
             rtl = root.string("direction") == "rtl",
+            split = (root["split"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull },
         )
     }
 

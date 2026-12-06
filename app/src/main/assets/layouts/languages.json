@@ -1,6 +1,7 @@
 {
   "languages": [
     { "tag": "pl", "layouts": ["qwerty_pl"], "dictionary": "main_pl.dict", "subtype": 1001 },
-    { "tag": "en", "layouts": ["qwerty_us"], "dictionary": "main_en_US.dict", "subtype": 1002 }
+    { "tag": "en", "layouts": ["qwerty_us"], "dictionary": "main_en_US.dict", "subtype": 1002 },
+    { "tag": "de", "layouts": ["qwertz_de"], "subtype": 1003 }
   ]
 }

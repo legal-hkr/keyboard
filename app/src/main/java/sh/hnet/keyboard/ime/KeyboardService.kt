@@ -433,6 +433,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private fun suggesterFor(keyboard: Keyboard): Suggester? = suggesters.getOrPut(listOf(keyboard.tag, keyboard.layout.id, keyboard.partner?.tag)) {
         // The keys typed are this keyboard's, also for the partner's words
         val proximity = Proximity.of(keyboard.layout)
+        // Only where the keyboard's own language has a dictionary: the partner's alone would correct its words into the partner's (review: German into Polish)
+        if (store.index.languages.firstOrNull { it.tag == keyboard.tag }?.dictionary == null) return@getOrPut null
         val sources = listOfNotNull(keyboard, keyboard.partner).mapNotNull { typed ->
             val file = store.index.languages.firstOrNull { it.tag == typed.tag }?.dictionary ?: return@mapNotNull null
             (application as KeyboardApplication).dictionaries.open(file)?.let { Source(typed.tag, it, proximity) }

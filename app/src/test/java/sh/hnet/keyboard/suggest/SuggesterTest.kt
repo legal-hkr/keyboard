@@ -16,6 +16,15 @@ class SuggesterTest {
     private fun Suggestions.words() = listOfNotNull(left?.word, middle?.word, right?.word)
 
     @Test
+    fun `German's umlaut keys aren't where their bare letters are (review)`() {
+        val german = Proximity.of(sh.hnet.keyboard.layout.Fixtures.layout("qwertz_de"))
+        assertTrue(german.adjacent('u'.code, 'z'.code))
+        assertFalse(german.adjacent('u'.code, 'a'.code))
+        assertFalse(german.adjacent('o'.code, 'p'.code) && german.adjacent('o'.code, 'ä'.code))
+        assertFalse(german.adjacent('a'.code, 'p'.code))
+    }
+
+    @Test
     fun `missing Polish letters are put in when unambiguous (SPEC 6-7)`() {
         for ((typed, fixed) in listOf("zolw" to "żółw", "sie" to "się", "moze" to "może", "ktory" to "który", "zrobilem" to "zrobiłem", "bylo" to "było", "samochud" to "samochód")) {
             val suggestions = polish.suggest(typed)

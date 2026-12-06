@@ -111,8 +111,9 @@ object Split {
             val leftKeys = mutableListOf<Key>()
             val rightKeys = mutableListOf<Key>()
             var rightStart = Float.NaN
-            for (key in row.keys) {
-                if (x + key.width / 2 <= middle + EPSILON) {
+            row.keys.forEachIndexed { index, key ->
+                val leftHalf = row.splitAt?.let { index < it } ?: (x + key.width / 2 <= middle + EPSILON)
+                if (leftHalf) {
                     leftKeys += key
                 } else {
                     if (rightStart.isNaN()) rightStart = x

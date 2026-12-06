@@ -15,4 +15,10 @@
         android:imeSubtypeMode="keyboard"
         android:isAsciiCapable="true"
         android:subtypeId="1002" />
+    <subtype
+        android:label="@string/label_subtype"
+        android:languageTag="de-DE"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true"
+        android:subtypeId="1003" />
 </input-method>

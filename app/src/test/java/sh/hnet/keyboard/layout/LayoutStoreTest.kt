@@ -13,7 +13,20 @@ class LayoutStoreTest {
         val polski = Fixtures.store.keyboardFor("pl")
         assertEquals("Polski", polski.name)
         assertEquals("qwerty_pl", polski.layout.id)
-        assertEquals("English", Fixtures.store.keyboardFor("de").name)
+        assertEquals("English", Fixtures.store.keyboardFor("fr").name)
+    }
+
+    @Test
+    fun `German is the standard QWERTZ with its umlauts as keys and ß held on s (owner, 6 Dec 2026)`() {
+        val deutsch = Fixtures.store.keyboardFor("de")
+        assertEquals("Deutsch", deutsch.name)
+        val rows = deutsch.layout.rows.map { row -> row.map { it.text } }
+        assertEquals(listOf("q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "ü"), rows[0])
+        assertEquals(listOf("a", "s", "d", "f", "g", "h", "j", "k", "l", "ö", "ä"), rows[1])
+        assertEquals("y", rows[2][1])
+        assertEquals("ß", deutsch.layout.rows[1][1].popup.first())
+        // As wide as the rows above: Shift and Delete take the extra pitch
+        assertEquals(11f, deutsch.layout.rows[2].sumOf { it.width.toDouble() }.toFloat())
     }
 
     @Test
@@ -35,7 +48,7 @@ class LayoutStoreTest {
 
     @Test
     fun `no pairing when the phone's language isn't on the list, or when it's turned off`() {
-        assertTrue(Fixtures.store.keyboards(list, phone = "de").all { it.partner == null })
+        assertTrue(Fixtures.store.keyboards(list, phone = "fr").all { it.partner == null })
         assertNull(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en", together = false)), phone = "pl")[1].partner)
     }
 

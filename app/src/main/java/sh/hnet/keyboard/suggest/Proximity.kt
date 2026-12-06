@@ -26,7 +26,8 @@ class Proximity private constructor(private val neighbors: Map<Int, Set<Int>>) {
             layout.rows.forEachIndexed { y, row ->
                 var x = (widest - row.sumOf { it.width.toDouble() }.toFloat()) / 2
                 for (key in row) {
-                    if (key.kind == KeyKind.CHAR && key.text.codePointCount(0, key.text.length) == 1) {
+                    // A key of a letter with its diacritic (German ü, ö, ä) isn't where the bare letter is: it would make u a neighbor of p and a of ü (review)
+                    if (key.kind == KeyKind.CHAR && key.text.codePointCount(0, key.text.length) == 1 && Folding.fold(key.text.codePointAt(0)) == key.text.lowercase().codePointAt(0)) {
                         centers += Triple(Folding.fold(key.text.codePointAt(0)), x + key.width / 2, y)
                     }
                     x += key.width

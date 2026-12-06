@@ -117,7 +117,7 @@ class BackupTest {
     fun `values this version can't use give their defaults`() {
         val backup = sample.copy(
             settings = sample.settings!!.copy(longPressDelay = 250, vibration = "BUZZ", height = "HUGE", oneHandedSide = "MIDDLE"),
-            languages = listOf(BackupLanguage("pl"), BackupLanguage("pl", "other"), BackupLanguage(""), BackupLanguage("de")),
+            languages = listOf(BackupLanguage("pl"), BackupLanguage("pl", "other"), BackupLanguage(""), BackupLanguage("fr")),
         )
         val restored = restore(backup)
         assertEquals(KeyboardSettings().longPressMs, restored.settings.longPressMs)
@@ -128,6 +128,6 @@ class BackupTest {
         // A layout the language doesn't ship is left to the language's default (review)
         assertEquals(listOf(LanguageChoice("pl")), restore(sample.copy(languages = listOf(BackupLanguage("pl", "azerty_fr")))).settings.languages)
         // Only languages this version doesn't ship: the default list
-        assertEquals(KeyboardSettings().languages, restore(sample.copy(languages = listOf(BackupLanguage("de")))).settings.languages)
+        assertEquals(KeyboardSettings().languages, restore(sample.copy(languages = listOf(BackupLanguage("fr")))).settings.languages)
     }
 }

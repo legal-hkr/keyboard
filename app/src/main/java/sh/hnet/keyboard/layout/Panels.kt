@@ -61,7 +61,7 @@ object Casing {
 }
 
 /** A row of keys; a [stretch] row fills the block's width with its own pitch (the bottom row, keypads), the others share the letters' pitch. [height] is a share of the row pitch (the number row's 0.8). [start] places the row at that many pitches from the block's start instead of centering it (a split half keeps its rows' stagger). */
-data class PanelRow(val keys: List<Key>, val stretch: Boolean = false, val height: Float = 1f, val start: Float? = null)
+data class PanelRow(val keys: List<Key>, val stretch: Boolean = false, val height: Float = 1f, val start: Float? = null, val splitAt: Int? = null)
 
 /** Which keys area is shown (SPEC §2.2). */
 enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD, EDITING }
@@ -123,9 +123,14 @@ object Panels {
     private fun letters(input: PanelInput, next: () -> Int): List<PanelRow> {
         val partnerPopups = input.partner?.rows?.flatten()?.filter { it.kind == KeyKind.CHAR && it.popup.isNotEmpty() }?.associate { it.text to it.popup }.orEmpty()
         val alphabet = input.layout.letters + input.partner?.letters.orEmpty()
+        // A letter with a key of its own isn't offered on another's long press too (review: German ü on u from Polish)
+        val keyed = input.layout.rows.flatten().filter { it.kind == KeyKind.CHAR }.map { it.text }.toSet()
         val rows = mutableListOf<PanelRow>()
         if (input.numberRow) {
-            rows += PanelRow(DIGITS.map { Key(next(), KeyKind.CHAR, it, labelSize = LabelSize.NUMBER_ROW) }, height = NUMBER_ROW_HEIGHT)
+            // As wide as the letters: ten digits over a layout of eleven pitches (German) are each a little wider (review)
+            val widest = input.layout.rows.maxOfOrNull { row -> row.sumOf { it.width.toDouble() } }?.toFloat() ?: DIGITS.size.toFloat()
+            val width = maxOf(1f, widest / DIGITS.size)
+            rows += PanelRow(DIGITS.map { Key(next(), KeyKind.CHAR, it, labelSize = LabelSize.NUMBER_ROW, width = width) }, height = NUMBER_ROW_HEIGHT)
         }
         input.layout.rows.forEachIndexed { index, row ->
             // The digits on the top row's long press while there is no number row (SPEC §3.4)
@@ -133,7 +138,7 @@ object Panels {
             var column = 0
             rows += PanelRow(row.map { spec ->
                 val digit = if (digits && spec.kind == KeyKind.CHAR) DIGITS.getOrNull(column++) else null
-                val own = merged(spec.popup, partnerPopups[spec.text].orEmpty(), alphabet)
+                val own = merged(spec.popup, partnerPopups[spec.text].orEmpty(), alphabet).filter { it !in keyed }
                 // The layout says where the digit stands among the letters ("{digit}" after ę and ó in Polish); elsewhere it comes first
                 val choices = when {
                     digit == null -> own - DIGIT_PLACE
@@ -142,7 +147,7 @@ object Panels {
                 }
                 // With the long-press characters off the digit still shows in the corner: the digits stay findable without the number row (owner, 6 Dec 2026); with them on, the first choice as everywhere (ę, ó)
                 charOrFunction(input, spec, next(), choices, hint = digit?.takeIf { !input.hints })
-            })
+            }, splitAt = input.layout.split?.getOrNull(index))
         }
         rows += bottomRow(input, next, home = KeyKind.SYMBOLS)
         return rows

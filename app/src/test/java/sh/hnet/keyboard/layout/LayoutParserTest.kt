@@ -21,7 +21,7 @@ class LayoutParserTest {
     @Test
     fun `the language index names existing layouts with unique subtypes`() {
         val index = LayoutParser.parseIndex(File("src/main/assets/layouts/languages.json").readText())
-        assertEquals(listOf("pl", "en"), index.languages.map { it.tag })
+        assertEquals(listOf("pl", "en", "de"), index.languages.map { it.tag })
         index.languages.flatMap { it.layouts }.forEach { assertTrue(it, File("src/main/assets/layouts/$it.json").exists()) }
         assertEquals(index.languages.size, index.languages.map { it.subtypeId }.toSet().size)
     }

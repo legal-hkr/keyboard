@@ -15,6 +15,19 @@ class PanelsTest {
     private fun keys(rows: List<PanelRow>) = rows.flatMap { it.keys }
 
     @Test
+    fun `German with Polish, no long-press letter that has a key of its own, digits as wide as the letters (review)`() {
+        val rows = Panels.build(Fixtures.input(layout = "qwertz_de", partner = "qwerty_pl", numberRow = true))
+        val keys = rows.flatMap { it.keys }
+        val u = keys.first { it.text == "u" }.popup.rows.flatten().map { it.text }
+        assertTrue("ü" !in u)
+        val o = keys.first { it.text == "o" }.popup.rows.flatten().map { it.text }
+        assertEquals("ó", o.first())
+        assertTrue("ö" !in o)
+        assertEquals(1.1f, rows[0].keys.first().width, 0.001f)
+        assertEquals(11f, rows[0].keys.sumOf { it.width.toDouble() }.toFloat(), 0.001f)
+    }
+
+    @Test
     fun `letters have three rows and the bottom row`() {
         val rows = Panels.build(Fixtures.input())
         assertEquals(4, rows.size)
