@@ -111,7 +111,7 @@ private fun AccessStep(step: String, onNext: () -> Unit) {
 @Composable
 private fun BackupStep(step: String, snackbars: SnackbarHostState, messageScope: CoroutineScope, onNext: () -> Unit) {
     var restore by rememberSaveable { mutableStateOf(false) }
-    val restoreAction = rememberRestoreAction(snackbars, messageScope, onRestored = onNext)
+    val restoreAction = rememberRestoreAction(snackbars, messageScope, data = false, onRestored = onNext)
     WizardStep(step, stringResource(R.string.title_backup), stringResource(R.string.msg_backup_intro), stringResource(R.string.button_start), onConfirm = { if (restore) restoreAction.pick() else onNext() }) {
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             SettingsRadioRow(groupShapes(0, 2), stringResource(R.string.title_start_fresh), selected = !restore, onSelect = { restore = false }, supporting = stringResource(R.string.desc_start_fresh))

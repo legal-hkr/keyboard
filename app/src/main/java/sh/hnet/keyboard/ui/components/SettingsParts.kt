@@ -358,12 +358,14 @@ fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     supporting: String? = null,
     enabled: Boolean = true,
+    modifier: Modifier = Modifier,
 ) {
     SegmentedListItem(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         shapes = shapes,
+        modifier = modifier,
         colors = settingsRowColors(),
         leadingContent = { RowIcon(icon) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },

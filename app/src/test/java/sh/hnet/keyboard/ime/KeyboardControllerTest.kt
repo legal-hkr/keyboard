@@ -781,6 +781,30 @@ class KeyboardControllerTest {
     }
 
     @Test
+    fun `a language chosen with the key is reported for the app, one applied for an app is not (SPEC 3-11)`() {
+        val chosen = mutableListOf<String>()
+        val switched = mutableListOf<String>()
+        controller.onLanguageChosen = { chosen += it }
+        controller.onKeyboard = { switched += it.tag }
+        controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.LANGUAGE))
+        assertEquals(listOf("en"), chosen)
+        // The service applies an app's remembered language: Android hears of it, nothing is remembered again
+        controller.chooseLanguage("pl")
+        assertEquals("pl", controller.keyboard.tag)
+        assertEquals(listOf("en", "pl"), switched)
+        assertEquals(listOf("en"), chosen)
+        // A language no longer on the list: nothing changes
+        controller.chooseLanguage("de")
+        assertEquals("pl", controller.keyboard.tag)
+        // The user's switch through Android (its picker, Ctrl+Space) is remembered too (review), once Android's answers to ours are over
+        now += 2_000
+        controller.selectLanguage("en")
+        assertEquals(listOf("en", "en"), chosen)
+    }
+
+    @Test
     fun `holding the language key lists the keyboards, the one before preselected`() {
         controller.useKeyboards(Fixtures.store.keyboards(listOf(LanguageChoice("pl"), LanguageChoice("en")), phone = "pl"))
         start(InputType.TYPE_CLASS_TEXT)

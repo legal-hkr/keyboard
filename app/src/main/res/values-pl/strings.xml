@@ -174,6 +174,16 @@
     <string name="msg_language_removed"><![CDATA[Usunięto <b>%s</b>]]></string>
     <string name="desc_layout_polish_programmers">QWERTY, polski programisty</string>
     <string name="button_undo">Cofnij</string>
+    <!-- Stage 2e-3: backup of the data, the language per app -->
+    <string name="title_remember_per_app">Zapamiętuj język dla każdej aplikacji</string>
+    <string name="desc_remember_per_app">W każdej aplikacji klawiatura otwiera się w ostatnio używanym tam języku</string>
+    <string name="label_create_data_backup">Utwórz kopię danych</string>
+    <string name="label_restore_data">Przywróć dane</string>
+    <string name="desc_restore_data">Dodaje nauczone słowa do obecnych</string>
+    <string name="msg_data_backup_note">Nauczone słowa pochodzą z tego, co wpisujesz. W pliku kopii są zapisane jako zwykły tekst, który może przeczytać każdy.</string>
+    <string name="msg_restore_data_summary">Nauczone słowa z kopii zostaną dodane do obecnych.</string>
+    <string name="msg_data_restored">Przywrócono nauczone słowa</string>
+    <string name="error_data_backup_in_wizard"><![CDATA[Plik <b>%s</b> to kopia danych. Przywrócisz ją w Ustawieniach, w Kopii zapasowej.]]></string>
     <!-- Stage 2e-2: Learned words -->
     <string name="title_learned_words">Nauczone słowa</string>
     <string name="hint_search_words">Szukaj w nauczonych słowach</string>
@@ -207,8 +217,8 @@
 
     <!-- Stage 1j: backup and restore, the wizard's backup step -->
     <string name="title_backup">Kopia zapasowa</string>
-    <string name="desc_backup_row">Ustawienia w jednym pliku</string>
-    <string name="msg_backup_intro">Kopia obejmuje ustawienia klawiatury, jej języki i tryb jednej ręki.</string>
+    <string name="desc_backup_row">Ustawienia i nauczone słowa</string>
+    <string name="msg_backup_intro">Kopia ustawień obejmuje ustawienia klawiatury, jej języki i tryb jednej ręki.</string>
     <string name="label_create_backup">Utwórz kopię</string>
     <string name="label_last_backup">Ostatnia kopia: %s</string>
     <string name="label_no_backup">Nie utworzono jeszcze kopii</string>

@@ -121,6 +121,9 @@ class KeyboardController(
     /** Called when the user switches the keyboard, so Android follows (its current subtype). */
     var onKeyboard: (Keyboard) -> Unit = {}
 
+    /** The user chose a language with the language key (a tap or its list): remembered for the app (SPEC §3.11). */
+    var onLanguageChosen: (String) -> Unit = {}
+
     /** A pair's name, "English + Polski" (`label_space_pair`). */
     var pairName: (String, String) -> String = { name, partner -> "$name + $partner" }
 
@@ -461,8 +464,18 @@ class KeyboardController(
             return
         }
         val chosen = keyboards.firstOrNull { it.tag == tag } ?: return
-        if (chosen != keyboard && machine.active) apply(machine.cancel())
+        if (chosen == keyboard) return
+        if (machine.active) apply(machine.cancel())
         switchTo(chosen, notify = false)
+        // The user's switch through Android (its picker, Ctrl+Space on a physical keyboard): remembered for the app as the language key's (review)
+        onLanguageChosen(chosen.tag)
+    }
+
+    /** The keyboard of [tag] where the list has it (the language remembered for an app, SPEC §3.11), and Android hears of it. */
+    fun chooseLanguage(tag: String) {
+        val chosen = keyboards.firstOrNull { it.tag == tag } ?: return
+        if (chosen != keyboard && machine.active) apply(machine.cancel())
+        switchTo(chosen, notify = true)
     }
 
     /** The language last asked of Android, and when: its answers until then are ours coming back. */
@@ -709,14 +722,20 @@ class KeyboardController(
             }
             KeyKind.EDIT -> edit(box.key.text)
             // The next keyboard in the user's order (SPEC §3.11)
-            KeyKind.LANGUAGE -> keyboards.getOrNull((keyboards.indexOf(keyboard) + 1) % keyboards.size)?.let { switchTo(it, notify = true) }
+            KeyKind.LANGUAGE -> keyboards.getOrNull((keyboards.indexOf(keyboard) + 1) % keyboards.size)?.let {
+                switchTo(it, notify = true)
+                onLanguageChosen(it.tag)
+            }
             else -> Unit
         }
     }
 
     private fun choose(box: KeyBox, cell: PopupCell) {
         if (box.key.kind == KeyKind.LANGUAGE) {
-            keyboards.getOrNull(cell.value)?.let { switchTo(it, notify = true) }
+            keyboards.getOrNull(cell.value)?.let {
+                switchTo(it, notify = true)
+                onLanguageChosen(it.tag)
+            }
             return
         }
         // The action key's new line in a multi-line field that wants Send (SPEC §3.7)

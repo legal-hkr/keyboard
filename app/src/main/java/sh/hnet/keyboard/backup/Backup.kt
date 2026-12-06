@@ -25,7 +25,7 @@ import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.LanguageChoice
 
 /**
- * The keyboard's backup file (SPEC §16.2), shaped as Calculator's, Music's, Clock's and News's: the keyboard's settings, its languages and one-handed mode. Not in it: the app's language, and nothing typed (learned words join as an option with Stage 2). Pure Kotlin, unit-tested.
+ * The keyboard's backup file (SPEC §16.2), shaped as Calculator's, Music's, Clock's and News's: the keyboard's settings, its languages and one-handed mode. Not in it: the app's language, the languages remembered for the apps, and nothing typed (the learned words have a data backup of their own, [DataBackupFile]). Pure Kotlin, unit-tested.
  */
 @Serializable
 data class BackupFile(
@@ -55,6 +55,7 @@ data class BackupSettings(
     val showSuggestions: Boolean? = null,
     val nextWordSuggestions: Boolean? = null,
     val learnNewWords: Boolean? = null,
+    val rememberLanguagePerApp: Boolean? = null,
     val numberRow: Boolean? = null,
     val longPressHints: Boolean? = null,
     val keyPreview: Boolean? = null,
@@ -75,6 +76,9 @@ data class BackupLanguage(val tag: String, val layout: String? = null, val toget
 /** What a picked file turned out to be, before anything changes. */
 sealed interface BackupCheck {
     data class Valid(val backup: BackupFile) : BackupCheck
+
+    /** A data backup: the learned words and pairs (restored from Settings only; owner, 6 Dec 2026). */
+    data class Data(val backup: DataBackupFile) : BackupCheck
 
     /** Not JSON, or JSON of something else. */
     data class NotOurs(val details: String) : BackupCheck
@@ -108,14 +112,16 @@ object Backup {
         } catch (e: IllegalArgumentException) {
             return BackupCheck.NotOurs(e.message ?: "Not a JSON object")
         }
-        if (root.string("format") != BackupFile.FORMAT) return BackupCheck.NotOurs("format: ${root.string("format") ?: "absent"}")
+        val format = root.string("format")
+        if (format != BackupFile.FORMAT && format != DataBackupFile.FORMAT) return BackupCheck.NotOurs("format: ${format ?: "absent"}")
         // Read safely: an object or an array there would throw (review)
         val version = (root["formatVersion"] as? JsonPrimitive)?.intOrNull ?: return BackupCheck.NotOurs("formatVersion absent")
-        if (version > BackupFile.FORMAT_VERSION) return BackupCheck.Newer(version)
+        if (version > (if (format == DataBackupFile.FORMAT) DataBackupFile.FORMAT_VERSION else BackupFile.FORMAT_VERSION)) return BackupCheck.Newer(version)
         // No format before the first (review)
         if (version < 1) return BackupCheck.NotOurs("formatVersion: $version")
         return try {
-            BackupCheck.Valid(json.decodeFromJsonElement(BackupFile.serializer(), usable(root)))
+            if (format == DataBackupFile.FORMAT) BackupCheck.Data(DataBackup.decode(root))
+            else BackupCheck.Valid(json.decodeFromJsonElement(BackupFile.serializer(), usable(root)))
         } catch (e: SerializationException) {
             BackupCheck.NotOurs(e.message ?: "Malformed backup")
         } catch (e: IllegalArgumentException) {
@@ -135,6 +141,7 @@ object Backup {
             showSuggestions = settings.suggestions,
             nextWordSuggestions = settings.nextWord,
             learnNewWords = settings.learn,
+            rememberLanguagePerApp = settings.rememberPerApp,
             numberRow = settings.numberRow,
             longPressHints = settings.hints,
             keyPreview = settings.keyPreview,
@@ -168,6 +175,7 @@ object Backup {
                 suggestions = s.showSuggestions ?: defaults.suggestions,
                 nextWord = s.nextWordSuggestions ?: defaults.nextWord,
                 learn = s.learnNewWords ?: defaults.learn,
+                rememberPerApp = s.rememberLanguagePerApp ?: defaults.rememberPerApp,
                 hints = s.longPressHints ?: defaults.hints,
                 keyPreview = s.keyPreview ?: defaults.keyPreview,
                 numberRow = s.numberRow ?: defaults.numberRow,
@@ -221,6 +229,7 @@ object Backup {
         "showSuggestions" to Type.BOOLEAN,
         "nextWordSuggestions" to Type.BOOLEAN,
         "learnNewWords" to Type.BOOLEAN,
+        "rememberLanguagePerApp" to Type.BOOLEAN,
         "numberRow" to Type.BOOLEAN,
         "longPressHints" to Type.BOOLEAN,
         "keyPreview" to Type.BOOLEAN,

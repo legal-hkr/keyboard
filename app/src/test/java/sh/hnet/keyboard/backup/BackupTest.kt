@@ -18,6 +18,7 @@ class BackupTest {
         suggestions = false,
         nextWord = false,
         learn = false,
+        rememberPerApp = false,
         // Every value other than its default, so the round trip checks each
         hints = true,
         keyPreview = false,

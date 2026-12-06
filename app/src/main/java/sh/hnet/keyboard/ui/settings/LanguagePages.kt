@@ -54,6 +54,7 @@ import sh.hnet.keyboard.ui.components.LocalMessageScope
 import sh.hnet.keyboard.ui.components.LocalSnackbars
 import sh.hnet.keyboard.ui.components.MAIN_ACTION_CLEARANCE
 import sh.hnet.keyboard.ui.components.MainActionButton
+import sh.hnet.keyboard.ui.components.SETTINGS_GROUP_GAP
 import sh.hnet.keyboard.ui.components.SETTINGS_ROW_GAP
 import sh.hnet.keyboard.ui.components.SettingsGroup
 import sh.hnet.keyboard.ui.components.SettingsPage
@@ -216,6 +217,15 @@ fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {
                         }
                     }
                 }
+            }
+            // Below the list (SPEC §16.2, Board 25)
+            item(key = "per app") {
+                SettingsSwitchRow(
+                    groupShapes(0, 1), R.drawable.ic_apps, stringResource(R.string.title_remember_per_app), settings.rememberPerApp,
+                    { on -> update { it.copy(rememberPerApp = on) } },
+                    supporting = stringResource(R.string.desc_remember_per_app),
+                    modifier = Modifier.padding(top = SETTINGS_GROUP_GAP),
+                )
             }
             item(key = "clearance") { Spacer(Modifier.height(MAIN_ACTION_CLEARANCE)) }
         }

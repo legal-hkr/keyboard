@@ -166,6 +166,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         updateKeyboards()
         getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it)) }
         controller.onOneHanded = { value -> lifecycleScope.launch { preferences.setOneHanded(value) } }
+        appLanguages = runBlocking { preferences.appLanguages.first() }
+        controller.onLanguageChosen = { tag ->
+            val app = currentInputEditorInfo?.packageName
+            if (app != null && controller.settings.rememberPerApp) (application as KeyboardApplication).appScope.launch(Dispatchers.Main) { preferences.setAppLanguage(app, tag) }
+        }
         controller.suggesterFor = ::suggesterFor
         // Suggestions off the main thread, one request at a time; one overtaken by a newer one isn't computed (SPEC §6.2)
         controller.schedule = { compute, deliver ->
@@ -189,6 +194,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             }
         }
         lifecycleScope.launch { preferences.oneHanded.collect(controller::restore) }
+        lifecycleScope.launch { preferences.appLanguages.collect { appLanguages = it } }
         // The stored wish followed too: Reset in the app clears it (review)
         lifecycleScope.launch {
             preferences.keysOverPhysical.collect { wanted ->
@@ -264,9 +270,21 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         followTheme()
         // The phone's language is read live: the pairing follows it (SPEC §3.11)
         updateKeyboards()
+        // A field of another app than the last: its remembered language (SPEC §3.11); within one app the language stays as the user left it
+        val app = info.packageName
+        if (!restarting && app != lastApp) {
+            lastApp = app
+            if (controller.settings.rememberPerApp) app?.let { appLanguages[it] }?.let(controller::chooseLanguage)
+        }
         tellAndroid()
         controller.start(Field.of(info.inputType, info.imeOptions), info.initialSelStart, info.initialSelEnd, restarting)
     }
+
+    /** The language remembered for each app, as stored. */
+    private var appLanguages: Map<String, String> = emptyMap()
+
+    /** The app of the last field started: its language is applied only when the app changes. */
+    private var lastApp: String? = null
 
     /** Android's current subtype brought to the keyboard's language where they differ: a switch made before the service was attached (onCreate) never reached it (review, 6 Dec 2026). */
     private fun tellAndroid() {

@@ -102,16 +102,19 @@ class KeyboardApplication : Application() {
     }
 
     /** Saves the learned words and pairs that changed since the last save (each part only where it was read), off the main thread; a failed save is tried again next time. Main thread. */
-    fun saveLearned() {
-        val read = learnedRead ?: return
+    fun saveLearned(done: ((Boolean) -> Unit)? = null) {
+        val read = learnedRead ?: return done?.invoke(false) ?: Unit
+        val writes = ArrayList<() -> Boolean>()
         val words = userWords.changes
         if (read.first && words != savedWords) {
             savedWords = words
             val list = userWords.all()
-            storeThread.execute {
-                if (!userWordsStore.write(list)) {
-                    Log.e("Keyboard", "Learned words can't be saved")
-                    mainThread.post { if (savedWords == words) savedWords = -1 }
+            writes += {
+                userWordsStore.write(list).also { saved ->
+                    if (!saved) {
+                        Log.e("Keyboard", "Learned words can't be saved")
+                        mainThread.post { if (savedWords == words) savedWords = -1 }
+                    }
                 }
             }
         }
@@ -119,12 +122,20 @@ class KeyboardApplication : Application() {
         if (read.second && pairs != savedPairs) {
             savedPairs = pairs
             val list = userPairs.all()
-            storeThread.execute {
-                if (!userPairsStore.write(list)) {
-                    Log.e("Keyboard", "Learned pairs can't be saved")
-                    mainThread.post { if (savedPairs == pairs) savedPairs = -1 }
+            writes += {
+                userPairsStore.write(list).also { saved ->
+                    if (!saved) {
+                        Log.e("Keyboard", "Learned pairs can't be saved")
+                        mainThread.post { if (savedPairs == pairs) savedPairs = -1 }
+                    }
                 }
             }
+        }
+        if (writes.isEmpty()) return done?.invoke(true) ?: Unit
+        storeThread.execute {
+            // Each written whatever the other's result; [done] hears whether both were (a data restore says so; review)
+            val saved = writes.map { it() }.all { it }
+            if (done != null) mainThread.post { done(saved) }
         }
     }
 }

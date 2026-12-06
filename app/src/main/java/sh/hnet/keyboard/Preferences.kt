@@ -21,6 +21,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.input.KeyboardSettings
@@ -82,13 +84,18 @@ class Preferences(context: Context) {
     private val heightKey = stringPreferencesKey("height")
     private val splitKey = booleanPreferencesKey("split")
     private val languagesKey = stringPreferencesKey("languages")
+    private val rememberPerAppKey = booleanPreferencesKey("remember_language_per_app")
+    private val appLanguagesKey = stringPreferencesKey("app_languages")
 
     /** The keys' settings (SPEC §16.2), each with its default until the user changes it. */
     val settings: Flow<KeyboardSettings> = data.map(::read)
 
     /** Changes the keys' settings at once, from what is stored now. Only a value other than its default is stored, so a later version's new default reaches everyone who didn't choose (review). */
     suspend fun updateSettings(change: (KeyboardSettings) -> KeyboardSettings) = write { prefs ->
-        putSettings(prefs, change(read(prefs)))
+        val next = change(read(prefs))
+        putSettings(prefs, next)
+        // Switched off, what was remembered is forgotten (owner, 6 Dec 2026)
+        if (!next.rememberPerApp) prefs.remove(appLanguagesKey)
     }
 
     private fun putSettings(prefs: MutablePreferences, next: KeyboardSettings) {
@@ -108,6 +115,7 @@ class Preferences(context: Context) {
         prefs.keep(heightKey, next.height.name, defaults.height.name)
         prefs.keep(splitKey, next.split, defaults.split)
         prefs.keep(languagesKey, encodeLanguages(next.languages), encodeLanguages(defaults.languages))
+        prefs.keep(rememberPerAppKey, next.rememberPerApp, defaults.rememberPerApp)
     }
 
     private fun <T> MutablePreferences.keep(key: Stored.Key<T>, value: T, default: T) {
@@ -121,9 +129,12 @@ class Preferences(context: Context) {
         val (settings, oneHanded) = change(read(prefs), readOneHanded(prefs))
         // Not in a backup: stays as it is (review)
         val keysOverPhysical = prefs[keysOverPhysicalKey]
+        val appLanguages = prefs[appLanguagesKey]
         prefs.clear()
         keysOverPhysical?.let { prefs[keysOverPhysicalKey] = it }
         putSettings(prefs, settings)
+        // The languages remembered for the apps are this phone's, not a setting: kept, unless the restored setting is off
+        if (settings.rememberPerApp) appLanguages?.let { prefs[appLanguagesKey] = it }
         prefs[oneHandedKey] = oneHanded.on
         prefs[oneHandedSideKey] = oneHanded.side.name
     }
@@ -151,6 +162,7 @@ class Preferences(context: Context) {
             split = prefs[splitKey] ?: defaults.split,
             // A list that can't be read, or an empty one, is the default list
             languages = prefs[languagesKey]?.let(::decodeLanguages) ?: defaults.languages,
+            rememberPerApp = prefs[rememberPerAppKey] ?: defaults.rememberPerApp,
         )
     }
 
@@ -161,6 +173,19 @@ class Preferences(context: Context) {
     val keysOverPhysical: Flow<Boolean> = data.map { it[keysOverPhysicalKey] ?: false }
 
     suspend fun setKeysOverPhysical(value: Boolean) = write { it[keysOverPhysicalKey] = value }
+
+    /** The language last chosen in each app, by package (SPEC §3.11): on the phone only, not in a backup; Reset clears it. */
+    val appLanguages: Flow<Map<String, String>> = data.map { prefs -> prefs[appLanguagesKey]?.let(::decodeAppLanguages).orEmpty() }
+
+    /** [tag] chosen in [packageName]: the most recent last, at most [MAX_APP_LANGUAGES] apps (the eldest go). Only while the setting is on. */
+    suspend fun setAppLanguage(packageName: String, tag: String) = write { prefs ->
+        if (prefs[rememberPerAppKey] == false) return@write
+        val map = LinkedHashMap(prefs[appLanguagesKey]?.let(::decodeAppLanguages).orEmpty())
+        map.remove(packageName)
+        map[packageName] = tag
+        while (map.size > MAX_APP_LANGUAGES) map.remove(map.keys.first())
+        prefs[appLanguagesKey] = json.encodeToString(APP_LANGUAGES, map)
+    }
 
     suspend fun setOneHanded(value: OneHanded) = write {
         it[oneHandedKey] = value.on
@@ -201,6 +226,13 @@ private val LANGUAGES = ListSerializer(LanguageChoice.serializer())
 
 /** The user's languages as stored: JSON, so a later version can add to a language's choices. */
 internal fun encodeLanguages(languages: List<LanguageChoice>): String = json.encodeToString(LANGUAGES, languages)
+
+private val APP_LANGUAGES = MapSerializer(String.serializer(), String.serializer())
+
+private fun decodeAppLanguages(text: String): Map<String, String>? = runCatching { json.decodeFromString(APP_LANGUAGES, text) }.getOrNull()
+
+/** Apps whose language is remembered: far more than anyone types in. */
+private const val MAX_APP_LANGUAGES = 500
 
 /** The stored list; null for one that can't be read or is empty (the defaults then). */
 internal fun decodeLanguages(text: String): List<LanguageChoice>? = runCatching { json.decodeFromString(LANGUAGES, text) }.getOrNull()?.takeIf { it.isNotEmpty() }

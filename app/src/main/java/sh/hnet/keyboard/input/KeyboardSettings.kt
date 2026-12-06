@@ -22,6 +22,8 @@ data class KeyboardSettings(
     val nextWord: Boolean = true,
     /** New words and pairs are learned; off, nothing new is, what's learned stays used (SPEC §6.4). */
     val learn: Boolean = true,
+    /** Each app opens in the language last chosen there with the language key (SPEC §3.11, owner: on; switched off, the remembered languages are forgotten). */
+    val rememberPerApp: Boolean = true,
     /** The long press's first choice drawn in each key's corner (SPEC §3.4); off, the top row still shows its digits while the number row is off. Off by default, as the number row (owner, 6 Dec 2026). */
     val hints: Boolean = false,
     val keyPreview: Boolean = true,
