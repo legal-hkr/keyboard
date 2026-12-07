@@ -70,6 +70,10 @@
     <string name="content_description_key_symbols">Symbols</string>
     <string name="content_description_key_letters">Letters</string>
     <string name="content_description_key_emoji">Emoji</string>
+    <string name="hint_search_emoji">Search emoji</string>
+    <string name="msg_no_emoji_found"><![CDATA[No emoji for <b>%1$s</b>.]]></string>
+    <string name="tooltip_close_search">Close search</string>
+    <string name="content_description_back_to_emoji">Back to emoji</string>
     <string name="label_emoji_recent">Recent</string>
     <string name="label_emoji_smileys">Smileys and emotions</string>
     <string name="label_emoji_people">People</string>

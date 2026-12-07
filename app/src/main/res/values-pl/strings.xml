@@ -69,6 +69,10 @@
     <string name="content_description_key_symbols">Symbole</string>
     <string name="content_description_key_letters">Litery</string>
     <string name="content_description_key_emoji">Emoji</string>
+    <string name="hint_search_emoji">Szukaj emoji</string>
+    <string name="msg_no_emoji_found"><![CDATA[Brak emoji dla <b>%1$s</b>.]]></string>
+    <string name="tooltip_close_search">Zamknij wyszukiwanie</string>
+    <string name="content_description_back_to_emoji">Wróć do emoji</string>
     <string name="label_emoji_recent">Ostatnie</string>
     <string name="label_emoji_smileys">Buźki i emocje</string>
     <string name="label_emoji_people">Ludzie</string>

@@ -151,11 +151,13 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
         val look = KeyLook(
             shift = controller.shiftMode,
             trackpad = controller.trackpad,
-            action = controller.field.action,
+            // Enter's look while searching emoji: the key types the first result (review)
+            action = if (controller.emojiQuery != null) Action.ENTER else controller.field.action,
             privacy = controller.privacy,
             name = controller.spaceName,
             selectMode = controller.selectMode,
             canCopy = controller.canCopy,
+            searching = controller.emojiQuery != null,
         )
         // An empty slot (a keypad's sign the field doesn't take) draws nothing and has no node: the places follow the drawn keys (review)
         val drawn = geometry.keys.filter { it.key.style != KeyStyle.EMPTY }
@@ -240,7 +242,7 @@ private fun SideButtons(controller: KeyboardController, column: ClosedFloatingPo
 }
 
 /** What every key's look depends on besides itself. */
-private data class KeyLook(val shift: ShiftMode, val trackpad: Boolean, val action: Action, val privacy: Privacy, val name: String, val selectMode: Boolean, val canCopy: Boolean)
+private data class KeyLook(val shift: ShiftMode, val trackpad: Boolean, val action: Action, val privacy: Privacy, val name: String, val selectMode: Boolean, val canCopy: Boolean, val searching: Boolean = false)
 
 /** A key's container, content and corners at rest and pressed (SPEC §3.2, §3.3); a corner of null is full round, half the key's height. */
 private data class Style(val container: Color, val pressedContainer: Color, val content: Color, val rest: Dp?, val pressed: Dp?)
@@ -520,7 +522,8 @@ private fun Modifier.keyDescription(key: Key, look: KeyLook): Modifier {
         KeyKind.DELETE -> stringResource(R.string.content_description_key_delete)
         KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> stringResource(R.string.content_description_key_symbols)
         KeyKind.LETTERS -> stringResource(R.string.content_description_key_letters)
-        KeyKind.EMOJI -> stringResource(R.string.content_description_key_emoji)
+        // In `?123`'s place while searching emoji: back to them (SPEC §12.3)
+        KeyKind.EMOJI -> stringResource(if (look.searching) R.string.content_description_back_to_emoji else R.string.content_description_key_emoji)
         KeyKind.ACTION -> stringResource(
             when (look.action) {
                 Action.ENTER -> R.string.content_description_action_enter

@@ -205,7 +205,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         app.appScope.launch(Dispatchers.Default) {
             val emoji = app.emoji
             withContext(Dispatchers.Main) { controller.emoji = emoji }
+            // The search's names read too, for the first search not to wait for them
+            app.emojiSearch(searchLanguages())
         }
+        controller.searchEmoji = { query -> app.emojiSearch(searchLanguages()).search(query) }
         controller.onEmoji = { emoji ->
             if (unlocked.value) {
                 app.addRecentEmoji(emoji)
@@ -233,6 +236,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
                 if (tags != syncedTags) {
                     syncedTags = tags
                     EnabledSubtypes.sync(this@KeyboardService, tags)
+                    // The emoji search's names for a new list read off the main thread (review: the first letter waited for them)
+                    val languages = tags.filter { tag -> tag != LayoutStore.EMOJI }
+                    app.appScope.launch(Dispatchers.Default) { app.emojiSearch(languages) }
                 }
                 controller.update(it)
                 // The list of languages may have changed (SPEC §3.11)
@@ -466,6 +472,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         val forced = current != null && manager.getEnabledInputMethodSubtypeList(null, false).none { it == current }
         controller.selectLanguage(tag, chosenByUser = !forced)
     }
+
+    /** The emoji search's languages: the user's (owner, 7 Dec 2026). */
+    private fun searchLanguages(): List<String> = controller.settings.languages.map { it.tag }.filter { it != LayoutStore.EMOJI }
 
     /** The language (or Emoji) Android last reported as current. */
     private var lastSubtypeTag: String? = null

@@ -18,7 +18,9 @@ import kotlinx.coroutines.launch
 import sh.hnet.keyboard.backup.BackupManager
 import sh.hnet.keyboard.dictionary.AddedDictionaries
 import sh.hnet.keyboard.dictionary.BundledDictionaries
+import sh.hnet.keyboard.emoji.EmojiNames
 import sh.hnet.keyboard.emoji.EmojiRecents
+import sh.hnet.keyboard.emoji.EmojiSearch
 import sh.hnet.keyboard.emoji.EmojiSet
 import sh.hnet.keyboard.ime.EnabledSubtypes
 import sh.hnet.keyboard.layout.LayoutStore
@@ -62,6 +64,19 @@ class KeyboardApplication : Application() {
         val paint = Paint()
         val all = runCatching { assets.open(EMOJI_FILE).bufferedReader().use { EmojiSet.parse(it.readText()) } }.getOrElse { EmojiSet(emptyMap()) }
         all.filter { paint.hasGlyph(it) }
+    }
+
+    private val emojiNames = HashMap<String, EmojiNames?>()
+    private var emojiSearch: Pair<List<String>, EmojiSearch>? = null
+
+    /** The emoji search in [tags]' languages (SPEC §12.3; owner, 7 Dec 2026: the user's list), over the emoji the font draws; kept for the same languages. A language without names (one added from a file) adds none. Off the main thread the first time (a few files of 100 KB). */
+    @Synchronized
+    fun emojiSearch(tags: List<String>): EmojiSearch {
+        emojiSearch?.let { (languages, search) -> if (languages == tags) return search }
+        val names = tags.mapNotNull { tag ->
+            emojiNames.getOrPut(tag) { runCatching { assets.open("emoji/names_$tag.txt").bufferedReader().use { EmojiNames.parse(it.readText()) } }.getOrNull() }
+        }
+        return EmojiSearch(emoji, names).also { emojiSearch = tags to it }
     }
 
     /** The emoji typed last (SPEC §12.1), in credential-encrypted storage: only once the phone is unlocked, on the main thread. */

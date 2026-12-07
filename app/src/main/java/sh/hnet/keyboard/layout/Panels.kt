@@ -85,6 +85,8 @@ data class PanelInput(
     val fromKeypad: Boolean = false,
     /** The emoji key in the comma's place on the letters (owner, 7 Dec 2026). */
     val emojiKey: Boolean = false,
+    /** The letters typing into the emoji search (SPEC §12.3): `?123`'s place leads back to the emoji, the comma stays a comma. */
+    val emojiSearch: Boolean = false,
 )
 
 /**
@@ -150,7 +152,7 @@ object Panels {
                 charOrFunction(input, spec, next(), choices, hint = digit?.takeIf { !input.hints })
             }, splitAt = input.layout.split?.getOrNull(index))
         }
-        rows += bottomRow(input, next, home = KeyKind.SYMBOLS)
+        rows += bottomRow(input, next, home = if (input.emojiSearch) KeyKind.EMOJI else KeyKind.SYMBOLS)
         return rows
     }
 
@@ -266,11 +268,13 @@ object Panels {
     private fun bottomRow(input: PanelInput, next: () -> Int, home: KeyKind): PanelRow {
         val field = input.field
         val keys = mutableListOf<Key>()
-        keys += Key(next(), home, label = if (home == KeyKind.SYMBOLS) "?123" else "ABC", width = 1.5f, style = KeyStyle.FUNCTION, labelSize = LabelSize.WORD, slides = home == KeyKind.SYMBOLS && !input.fromKeypad)
+        keys += Key(next(), home, label = if (home == KeyKind.SYMBOLS) "?123" else if (home == KeyKind.EMOJI) "" else "ABC", width = 1.5f, style = KeyStyle.FUNCTION, labelSize = LabelSize.WORD, slides = home == KeyKind.SYMBOLS && !input.fromKeypad)
         var space = 5f
         // The comma where the language key was: the languages are switched by Android's own button (owner, 7 Dec 2026, as the system cycles them: a tap the one before, again the rest, a long press the list); on the letters the emoji key takes this place while it's on (owner, 7 Dec 2026), the symbols keep the comma
-        keys += if (home == KeyKind.SYMBOLS && input.emojiKey) Key(next(), KeyKind.EMOJI, width = 1f, style = KeyStyle.FUNCTION) else Key(next(), KeyKind.CHAR, ",", width = 1f)
+        keys += if (home == KeyKind.SYMBOLS && input.emojiKey && !input.emojiSearch) Key(next(), KeyKind.EMOJI, width = 1f, style = KeyStyle.FUNCTION) else Key(next(), KeyKind.CHAR, ",", width = 1f)
         val extra = when {
+            // The search's query takes none of the field's (review)
+            input.emojiSearch -> null
             field.url -> "/"
             field.email -> "@"
             else -> null
@@ -287,7 +291,8 @@ object Panels {
             if (extra != null) add(DOMAINS.map { PopupCell(it) })
         }
         keys += Key(next(), KeyKind.CHAR, ".", hint = period.near.firstOrNull()?.takeIf { input.hints }, popup = Popup(rows), width = 1f)
-        keys += actionKey(field, next(), 1.5f)
+        // Searching emoji: the plain Enter, typing the first result (owner, 7 Dec 2026), no new line on hold (review)
+        keys += if (input.emojiSearch) Key(next(), KeyKind.ACTION, width = 1.5f, style = KeyStyle.ACTION) else actionKey(field, next(), 1.5f)
         return PanelRow(keys, stretch = true)
     }
 

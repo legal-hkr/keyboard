@@ -3,7 +3,7 @@
 The emoji panel's list (SPEC §12) from Unicode's emoji-test.txt (Unicode License v3, sources/license.txt): every
 fully-qualified emoji in its group's order, the skin tones of one as variants of it rather than entries of their own.
 
-    emoji/build.py      # sources/emoji-test.txt -> app/src/main/assets/emoji/emoji.txt
+    emoji/build.py      # sources/emoji-test.txt -> app/src/main/assets/emoji/emoji.txt; sources/cldr -> names_<language>.txt
 
 The output, UTF-8: a line "@category" starts a category (smileys, people, nature, food, travel, activities, objects,
 symbols, flags); each following line is an emoji, then, after a tab, its five skin tones (light to dark) separated by
@@ -13,6 +13,7 @@ dark skin tone") isn't offered, as the long press has six choices (§12.2).
 import os
 import re
 import sys
+import xml.etree.ElementTree as ElementTree
 
 GROUPS = {
     "Smileys & Emotion": "smileys",
@@ -83,8 +84,48 @@ def build(source, output):
     print(f"{os.path.basename(output)}: {len(listed)} emoji, {toned} with skin tones, {skipped} mixed tones left out", file=sys.stderr)
 
 
+# The search's languages (SPEC §12.3, owner 7 Dec 2026: those of the user's list): the shipped ones
+LANGUAGES = ["pl", "en", "de"]
+
+
+def annotations(paths):
+    """CLDR's annotations (Unicode License v3): emoji (without its variation selector) -> (name, keywords)."""
+    names = {}
+    keywords = {}
+    for path in paths:
+        for node in ElementTree.parse(path).getroot().iter("annotation"):
+            emoji = node.get("cp", "").replace("\ufe0f", "")
+            text = (node.text or "").strip()
+            if not emoji or not text or text == "↑↑↑":
+                continue
+            if node.get("type") == "tts":
+                names.setdefault(emoji, text)
+            else:
+                keywords.setdefault(emoji, [part.strip() for part in text.split("|") if part.strip()])
+    return {emoji: (names.get(emoji, ""), keywords.get(emoji, [])) for emoji in set(names) | set(keywords)}
+
+
+def build_names(listed, sources, output, language):
+    """The search's file for [language]: each emoji of the list with its name and keywords, a tab between, the keywords separated by "|"."""
+    known = annotations([os.path.join(sources, f"annotations_{language}.xml"), os.path.join(sources, f"annotationsDerived_{language}.xml")])
+    written = 0
+    with open(output, "w", encoding="utf-8") as out:
+        for text in listed:
+            name, words = known.get(text.replace("\ufe0f", ""), ("", []))
+            if not name and not words:
+                continue
+            words = [word for word in words if word != name]
+            out.write(f"{text}\t{name}\t{'|'.join(words)}\n")
+            written += 1
+    print(f"{os.path.basename(output)}: {written} of {len(listed)} emoji named", file=sys.stderr)
+
+
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     target = os.path.join(here, "..", "app", "src", "main", "assets", "emoji")
     os.makedirs(target, exist_ok=True)
     build(os.path.join(here, "sources", "emoji-test.txt"), os.path.join(target, "emoji.txt"))
+    with open(os.path.join(target, "emoji.txt"), encoding="utf-8") as lines:
+        listed = [line.split("\t")[0].strip() for line in lines if line.strip() and not line.startswith("@")]
+    for language in LANGUAGES:
+        build_names(listed, os.path.join(here, "sources", "cldr"), os.path.join(target, f"names_{language}.txt"), language)

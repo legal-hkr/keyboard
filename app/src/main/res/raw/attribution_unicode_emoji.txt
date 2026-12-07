@@ -1,10 +1,10 @@
 Emoji data
 
-Source: Unicode Emoji, emoji-test.txt, version 18.0, https://www.unicode.org/Public/emoji/latest/emoji-test.txt
+Sources: Unicode Emoji, emoji-test.txt, version 18.0, https://www.unicode.org/Public/emoji/latest/emoji-test.txt; Unicode CLDR, the annotations (annotations and annotationsDerived) for Polish, English and German, https://github.com/unicode-org/cldr
 By Unicode, Inc.
 License: Unicode License v3, https://www.unicode.org/license.txt
 
-Changes: the fully-qualified emoji kept in their groups and order, the uniform skin tones of an emoji taken as its variants, the mixed ones left out.
+Changes: the fully-qualified emoji kept in their groups and order, the uniform skin tones of an emoji taken as its variants, the mixed ones left out; each listed emoji's name and keywords taken from the annotations, for the search.
 
 UNICODE LICENSE V3
 

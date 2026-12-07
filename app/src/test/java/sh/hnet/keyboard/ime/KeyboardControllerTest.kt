@@ -1722,4 +1722,52 @@ class KeyboardControllerTest {
         controller.chooseTone("👍🏽", sh.hnet.keyboard.emoji.SkinTone.MEDIUM)
         assertEquals(1, kept.size)
     }
+
+    @Test
+    fun `the emoji search types into its query, Enter types the first result, the key in the symbols key's place goes back (SPEC 12-3, owner 7 Dec 2026)`() {
+        val heart = sh.hnet.keyboard.emoji.Emoji("❤️")
+        controller.searchEmoji = { query -> if (query.trim().startsWith("se")) listOf(heart) else emptyList() }
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        tap(box(KeyKind.EMOJI))
+        controller.startEmojiSearch()
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        assertEquals("", controller.emojiQuery)
+        // No automatic capital in the query, nothing in the field
+        type("se")
+        assertEquals("se", controller.emojiQuery)
+        assertEquals("", field.text.toString())
+        assertEquals(listOf(heart), controller.emojiResults)
+        tap(box(KeyKind.SPACE))
+        tap(box(KeyKind.DELETE))
+        tap(box(KeyKind.DELETE))
+        assertEquals("s", controller.emojiQuery)
+        assertTrue(controller.emojiResults.isEmpty())
+        type("e")
+        tap(box(KeyKind.ACTION))
+        assertEquals("❤️", field.text.toString())
+        assertEquals("se", controller.emojiQuery)
+        // ?123's place: back to the emoji, the comma stays a comma meanwhile
+        assertEquals(",", controller.geometry!!.keys.first { it.key.kind == KeyKind.CHAR && it.key.text == "," }.key.text)
+        controller.geometry!!.keys.first { it.key.kind == KeyKind.EMOJI }.let(::tap)
+        assertEquals(PanelKind.EMOJI, controller.panel)
+        assertEquals(null, controller.emojiQuery)
+        // An empty field's sentence capital back after the search (review)
+        field.text.setLength(0)
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        tap(box(KeyKind.EMOJI))
+        controller.startEmojiSearch()
+        controller.stopEmojiSearch()
+        tap(box(KeyKind.LETTERS))
+        assertEquals(ShiftMode.ONCE, controller.shiftMode)
+        // Android's switch to a language in the middle of a search closes it (review)
+        tap(box(KeyKind.EMOJI))
+        controller.startEmojiSearch()
+        controller.selectLanguage(controller.keyboard.tag)
+        assertEquals(null, controller.emojiQuery)
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        type("a")
+        assertTrue(field.text.endsWith("a") || field.text.endsWith("A"))
+    }
 }

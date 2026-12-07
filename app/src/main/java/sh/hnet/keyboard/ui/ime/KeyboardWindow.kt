@@ -76,7 +76,13 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
             val suggesting = controller.offersSuggestions
             // The password manager's offers come first while the field is empty (SPEC §6.8, owner 6 Dec 2026); the tools button shows the tools instead
             val offers = controller.autofillShown && autofill.isNotEmpty()
-            if (offers && !controller.toolsShown) {
+            // The emoji search's query and results (SPEC §12.3), else over the emoji panel its search pill (§12.1)
+            // Only with the keys shown: over a physical keyboard the tools stay (review)
+            if (controller.emojiQuery != null && keysShown) {
+                EmojiQueryStrip(controller, strip, popupDim(controller))
+            } else if (controller.panel == PanelKind.EMOJI && keysShown) {
+                EmojiSearchPill(controller, strip, popupDim(controller))
+            } else if (offers && !controller.toolsShown) {
                 AutofillStrip(controller, autofill, strip, popupDim(controller))
             } else if (suggesting && !controller.toolsShown) {
                 SuggestionStrip(controller, strip, popupDim(controller))

@@ -62,7 +62,7 @@ private val COMPONENTS = listOf(
     "JSpecify" to License.APACHE,
     "JetBrains Java Annotations" to License.APACHE,
     "Material Symbols" to License.APACHE,
-    "Unicode Emoji (emoji-test.txt)" to License.UNICODE_EMOJI,
+    "Unicode Emoji and CLDR annotations" to License.UNICODE_EMOJI,
 )
 
 /** The bundled dictionaries (SPEC §16.3): their word lists' source and license (`dictionaries/README.md`). */

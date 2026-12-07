@@ -11,6 +11,7 @@ import kotlin.math.abs
 import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Side
 import sh.hnet.keyboard.dictionary.BinaryDictionary
+import sh.hnet.keyboard.emoji.Emoji
 import sh.hnet.keyboard.emoji.EmojiSet
 import sh.hnet.keyboard.emoji.SkinTone
 import sh.hnet.keyboard.input.Action
@@ -418,8 +419,10 @@ class KeyboardController(
         rejected.clear()
         shift.reset()
         panel = if (field.keypad == Keypad.LETTERS) PanelKind.LETTERS else PanelKind.KEYPAD
-        // Android's Emoji goes back to the language with the field's start (the service tells it)
+        // Android's Emoji goes back to the language with the field's start (the service tells it), the search closes
         androidOnEmoji = false
+        emojiQuery = null
+        emojiResults = emptyList()
         selectMode = false
         fromKeypad = false
         lettersAfterSpace = false
@@ -683,7 +686,8 @@ class KeyboardController(
                     else -> deleteCharacter()
                 }
             }
-            TouchEffect.TrackpadStarted -> {
+            // No trackpad in the emoji search: the field's cursor isn't what's being typed (review)
+            TouchEffect.TrackpadStarted -> if (emojiQuery == null) {
                 finishWord()
                 undo = null
                 autoSpace = false
@@ -698,7 +702,7 @@ class KeyboardController(
                 cursor = selectionEnd
                 anchor = cursor
             }
-            is TouchEffect.TrackpadMoved -> moveCursor(effect.dx, effect.dy, effect.time)
+            is TouchEffect.TrackpadMoved -> if (emojiQuery == null) moveCursor(effect.dx, effect.dy, effect.time)
             TouchEffect.TrackpadSelecting -> {
                 selecting = true
                 anchor = cursor
@@ -718,7 +722,15 @@ class KeyboardController(
 
     private fun type(box: KeyBox, text: String) {
         // A letter takes its case from Shift now, not from when it was pressed (rolling "th" at a sentence's start gives "Th")
-        typeText(if (box.key.cased) Casing.apply(text, shift.upper, keyboard.locale) else text)
+        val typed = if (box.key.cased) Casing.apply(text, shift.upper, keyboard.locale) else text
+        // Searching emoji: into the query (SPEC §12.3)
+        emojiQuery?.let { query ->
+            setQuery(query + typed)
+            shift.typed()
+            updateCapitals()
+            return
+        }
+        typeText(typed)
     }
 
     private fun typeText(typed: String, word: Boolean = true) {
@@ -786,7 +798,7 @@ class KeyboardController(
             }
             KeyKind.EDIT -> edit(box.key.text)
             // The emoji panel is the Emoji keyboard however it opens (owner, 7 Dec 2026): Android's switch is told, its list shows Emoji, its button goes back to the language
-            KeyKind.EMOJI -> {
+            KeyKind.EMOJI -> if (emojiQuery != null) stopEmojiSearch() else {
                 showPanel(PanelKind.EMOJI)
                 androidOnEmoji = true
                 onEmojiKeyboard()
@@ -806,10 +818,19 @@ class KeyboardController(
     fun leaveEmoji() {
         if (!androidOnEmoji) return
         androidOnEmoji = false
-        if (panel == PanelKind.EMOJI) {
+        // The search closes with it (review: its letters went on into the hidden query)
+        if (panel == PanelKind.EMOJI || emojiQuery != null) {
             if (machine.active) apply(machine.cancel())
+            closeSearch()
             showPanel(PanelKind.LETTERS)
+            build()
+            updateCapitals()
         }
+    }
+
+    private fun closeSearch() {
+        emojiQuery = null
+        emojiResults = emptyList()
     }
 
     /** Emoji chosen in Android's switch: its panel where the field shows letters; a keypad's field stays as it is, and Android goes back to the language. */
@@ -822,11 +843,63 @@ class KeyboardController(
         }
         if (machine.active) apply(machine.cancel())
         androidOnEmoji = true
+        // Back from the search too (review)
+        closeSearch()
         showPanel(PanelKind.EMOJI)
     }
 
     /** The skin tones' popup while an emoji is held (SPEC §12.2): drawn with the key popups and fading the keys as they do. */
     var emojiTones: EmojiTones? by mutableStateOf(null)
+
+    /** The emoji search's query while it's open (SPEC §12.3): the letters type into it, not the field; null when closed. */
+    var emojiQuery: String? by mutableStateOf(null)
+        private set
+
+    /** The search's results for [emojiQuery], best first. */
+    var emojiResults: List<Emoji> by mutableStateOf(emptyList())
+        private set
+
+    /** Finds emoji for a query in the user's languages (the service's, `EmojiSearch`). */
+    var searchEmoji: (String) -> List<Emoji> = { emptyList() }
+
+    /** The search pill tapped (SPEC §12.3): the letters back, typing into an empty query; the word being typed in the field ends first. */
+    fun startEmojiSearch() {
+        if (machine.active) apply(machine.cancel())
+        finishWord()
+        clearPredictions()
+        undo = null
+        emojiQuery = ""
+        emojiResults = emptyList()
+        showPanel(PanelKind.LETTERS)
+        updateCapitals()
+    }
+
+    /** The query's ✕ or the key in `?123`'s place (SPEC §12.3): back to the emoji panel. */
+    fun stopEmojiSearch() {
+        if (emojiQuery == null) return
+        if (machine.active) apply(machine.cancel())
+        closeSearch()
+        showPanel(PanelKind.EMOJI)
+        // Shift as the field wants it again (review: the search's no-capitals stayed)
+        updateCapitals()
+    }
+
+    /** A result (in the chosen tone) or a recent one tapped in the search's row: typed, the search staying open for more (SPEC §12.3). */
+    fun typeEmojiResult(emoji: String) {
+        emojiDown()
+        typeEmoji(emoji)
+    }
+
+    /** An emoji typed without the feedback of its own (Enter's key already gave it; review). */
+    private fun putEmoji(emoji: String) {
+        typeText(emoji, word = false)
+        if (field.privacy == Privacy.NONE && !locked && settings.learn) onEmoji(emoji)
+    }
+
+    private fun setQuery(query: String) {
+        emojiQuery = query
+        emojiResults = searchEmoji(query)
+    }
 
     /** An emoji held for its skin tones: a long press's vibration. */
     fun emojiLongPress() = feedback.longPress()
@@ -846,13 +919,13 @@ class KeyboardController(
     /** An emoji tapped in the panel (SPEC §12.1): typed as a character is (it ends a word being typed, corrected as punctuation would), the panel stays; remembered among the recent ones where the field allows. */
     fun typeEmoji(emoji: String) {
         feedback.keyUp(KeyKind.CHAR)
-        // Never a word's part, whatever Unicode calls its characters (review: ℹ️ is a letter and a mark)
-        typeText(emoji, word = false)
-        // Remembered as words are learned: not with Learn new words off (review)
-        if (field.privacy == Privacy.NONE && !locked && settings.learn) onEmoji(emoji)
+        // Never a word's part, whatever Unicode calls its characters (review: ℹ️ is a letter and a mark); remembered as words are learned, not with Learn new words off (review)
+        putEmoji(emoji)
     }
 
     private fun choose(box: KeyBox, cell: PopupCell) {
+        // The search's action key has no new line (review); its other popups type into the query
+        if (emojiQuery != null && box.key.kind == KeyKind.ACTION) return
         // The action key's new line in a multi-line field that wants Send (SPEC §3.7)
         if (box.key.kind == KeyKind.ACTION) {
             lastSpace = null
@@ -893,6 +966,10 @@ class KeyboardController(
 
     /** The space bar's tap (SPEC §3.9, §4): a space, or ". " for a second space soon after one, then the letters again after a symbol. */
     private fun space() {
+        emojiQuery?.let { query ->
+            setQuery("$query ")
+            return
+        }
         undo = null
         val now = clock()
         // The space a picked suggestion put in is this one (review: two spaces); a second space after it gives the period as usual
@@ -934,6 +1011,10 @@ class KeyboardController(
 
     /** Delete (SPEC §3.10): the selection, else the last character as people see it; Android's Delete key where the app gives no text. */
     private fun deleteCharacter() {
+        emojiQuery?.let { query ->
+            setQuery(query.dropLast(TextRules.lastGraphemeLength(query).coerceAtLeast(if (query.isEmpty()) 0 else 1)))
+            return
+        }
         lastSpace = null
         autoSpace = false
         // Right after a correction: the typed word back (SPEC §6.3)
@@ -972,6 +1053,11 @@ class KeyboardController(
 
     /** Delete held long (SPEC §3.10): the word before the cursor with the spaces after it. */
     private fun deleteWord() {
+        // Held in the search: the query's last word goes
+        emojiQuery?.let { query ->
+            setQuery(query.trimEnd().let { it.dropLastWhile { c -> !c.isWhitespace() } })
+            return
+        }
         lastSpace = null
         undo = null
         autoSpace = false
@@ -1405,6 +1491,11 @@ class KeyboardController(
 
     /** The action key (SPEC §3.7): the field's action, or a new line. */
     private fun action() {
+        // Searching: the first result typed, as Enter in a search (owner, 7 Dec 2026); nothing without one
+        if (emojiQuery != null) {
+            emojiResults.firstOrNull()?.let { putEmoji(it.inTone(settings.emojiTone)) }
+            return
+        }
         lastSpace = null
         undo = null
         autoSpace = false
@@ -1551,6 +1642,7 @@ class KeyboardController(
                 extras = store.extras,
                 fromKeypad = fromKeypad,
                 emojiKey = settings.emojiKey && settings.languages.any { it.tag == LayoutStore.EMOJI },
+                emojiSearch = emojiQuery != null,
             ),
         ).let { rows ->
             // The editing panel's actions stay under the thumb: mirrored for the left hand (SPEC §14)
@@ -1614,7 +1706,8 @@ class KeyboardController(
     /** Automatic capitals for the cursor's place (SPEC §3.3); the app is asked for its text only where the field wants capitals. */
     private fun updateCapitals() {
         capitalsStale = false
-        val capital = TextRules.wantsCapitals(field, settings.autoCapitals) && TextRules.capitalize(target.before(CONTEXT), field, settings.autoCapitals)
+        // The search's query takes no automatic capitals: the field's text before the cursor isn't what's typed
+        val capital = emojiQuery == null && TextRules.wantsCapitals(field, settings.autoCapitals) && TextRules.capitalize(target.before(CONTEXT), field, settings.autoCapitals)
         shift.automatic(capital)
         shiftChanged()
     }
