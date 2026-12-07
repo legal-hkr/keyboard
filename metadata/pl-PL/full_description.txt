@@ -1,0 +1,35 @@
+Klawiatura to prywatna klawiatura ekranowa na Androida. Słowniki ma w telefonie, uczy się tylko w telefonie i nie ma dostępu do Internetu: nic, co wpisujesz, nie opuszcza telefonu. Bez konta, reklam i analityki.
+
+Języki:
+- Układy polski, angielski (US) i niemiecki; polskie litery po przytrzymaniu
+- Drugi język obok języka telefonu, z podpowiedziami i poprawkami w obu
+- Przełączanie języków systemowym przyciskiem Androida, język zapamiętywany dla każdej aplikacji
+- Słowniki z plików (.dict albo listy słów) dla języków bez wbudowanego słownika
+
+Podpowiedzi i poprawki:
+- Podpowiedzi przy pisaniu i autokorekta, gdy klawiatura jest pewna, z cofaniem klawiszem usuwania
+- Uzupełnianie brakujących polskich znaków, gdy pasuje tylko jedno słowo („zolw” zmienia się w „żółw”)
+- Uwzględnianie poprzedniego słowa w podpowiedziach i poprawkach
+- Podpowiedzi następnego słowa od pierwszego dnia, najpierw z Twoich par słów; słowa wpisane dwa razy są zapamiętywane
+- Wyszukiwanie, dodawanie, edycja i usuwanie nauczonych słów
+
+Pisanie:
+- Wielkie litery na początku zdań, kropka po podwójnej spacji, podgląd klawisza, znaki po przytrzymaniu, rząd cyfr
+- Symbole oraz klawiatury do liczb, numerów telefonów, dat i kodów PIN
+- Gładzik na spacji do przesuwania kursora, a drugim palcem zaznaczanie tekstu
+- Panel edycji: zaznaczanie, kopiowanie, wycinanie, wklejanie i przesuwanie kursora
+- Tryb jednej ręki, klawiatura dzielona na dużych ekranach, pięć wysokości
+- Propozycje menedżera haseł na pasku
+- Z klawiaturą fizyczną: tylko pasek, a klawisze wracają po naciśnięciu Alt+K
+
+Prywatność:
+- Bez nauki w polach haseł, kartach incognito i innych polach, które o to proszą, z informacją na spacji
+- Nauczone słowa w chronionej pamięci telefonu; przed pierwszym odblokowaniem tylko wbudowane słowniki
+
+A także:
+- Wibracje lekkie, mocne albo systemowe i opcjonalny dźwięk klawiszy
+- Kopia zapasowa ustawień i osobno nauczonych słów w wybranych plikach
+- Język polski lub angielski, niezależnie od języka systemu
+- Wygląd Material 3 Expressive w kolorach systemu
+
+Słowniki: listy słów z Android Open Source Project (Apache 2.0); polskie pary słów opracowane na podstawie KWJP100 (Korpus Współczesnego Języka Polskiego), © Instytut Podstaw Informatyki PAN, CC BY 4.0; angielskie pary słów opracowane na podstawie Google Books Ngram Viewer Exports (Google), CC BY 3.0 – oba przefiltrowane i przekształcone.

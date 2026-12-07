@@ -1,0 +1,11 @@
+v0.1.0
+
+Pierwsza wersja:
+- Układy polski, angielski (US) i niemiecki, także w parze z językiem telefonu
+- Podpowiedzi i autokorekta bez Internetu, uzupełnianie polskich znaków, cofanie poprawki
+- Podpowiedzi następnego słowa, kontekst w poprawkach, nauka słów
+- Słowniki z plików dla innych języków
+- Gładzik na spacji, panel edycji, tryb jednej ręki, klawiatura dzielona
+- Propozycje menedżera haseł na pasku
+- Kopia zapasowa ustawień i osobno nauczonych słów
+- Bez dostępu do Internetu

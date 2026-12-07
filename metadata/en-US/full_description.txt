@@ -1,0 +1,35 @@
+Keyboard is a private on-screen keyboard for Android. Its dictionaries are on the phone, it learns only on the phone, and it has no access to the Internet: nothing you type ever leaves the phone. No account, no ads and no analytics.
+
+Languages:
+- Polish, English (US) and German layouts; Polish letters on a long press
+- A second language alongside the phone’s language, with suggestions and corrections in both
+- Languages switched with Android’s own button, the language remembered for each app
+- Dictionaries from files (.dict or word lists) for languages without a bundled one
+
+Suggestions and corrections:
+- Suggestions as you type and autocorrect when the keyboard is confident, undone with Delete
+- Missing Polish letters added when only one word fits (“zolw” becomes “żółw”)
+- The word before taken into account: “she lets” stays, “so lets” becomes “so let’s”
+- Next-word suggestions from the first day, your own word pairs first; words you type twice are learned
+- Learned words to search, add, edit and remove
+
+Typing:
+- Automatic capitals, a period after a double space, key preview, long-press characters, a number row
+- Symbols, and keypads for numbers, phone numbers, dates and PINs
+- A space bar trackpad that moves the cursor, with a second finger to select
+- An editing panel: select, copy, cut, paste and move the cursor
+- One-handed mode, a split keyboard on large screens, five heights
+- Password manager suggestions in the strip
+- With a physical keyboard: only the strip, with Alt+K to bring the keys back
+
+Privacy:
+- No learning in password fields, incognito tabs and other fields that ask for it, as the space bar shows
+- Learned words kept in the phone’s protected storage; before the first unlock only the bundled dictionaries
+
+And also:
+- Light, strong or system vibration and an optional key sound
+- Backup of the settings and, separately, of the learned words, to files you choose
+- English or Polish, independent of the system language
+- Material 3 Expressive design with your phone’s colors
+
+Dictionaries: word lists from the Android Open Source Project (Apache 2.0); Polish word pairs derived from KWJP100 (Korpus Współczesnego Języka Polskiego), © Instytut Podstaw Informatyki PAN, CC BY 4.0; English word pairs derived from the Google Books Ngram Viewer Exports by Google, CC BY 3.0 – both filtered and converted.

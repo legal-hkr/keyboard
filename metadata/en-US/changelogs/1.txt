@@ -1,4 +1,11 @@
 v0.1.0
 
-In development:
-- The app’s frame, the first-run wizard and an empty keyboard window
+First version:
+- Polish, English (US) and German layouts, also alongside the phone’s language
+- Offline suggestions and autocorrect, missing Polish letters added, Delete undoes a correction
+- Next-word suggestions and the word before in corrections; learned words
+- Dictionaries from files for other languages
+- Space bar trackpad, editing panel, one-handed and split modes
+- Password manager suggestions in the strip
+- Backup of settings and, separately, learned words
+- No Internet access
