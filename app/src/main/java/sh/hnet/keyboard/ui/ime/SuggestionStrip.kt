@@ -266,7 +266,7 @@ private fun FreshCopyChip(controller: KeyboardController, copy: FreshCopy) {
         controller.expireFreshCopy()
     }
     val scheme = MaterialTheme.colorScheme
-    val label = if (copy.sensitive) MASKED else copy.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+    val label = if (copy.sensitive) MASKED else copy.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty().take(CHIP_CHARACTERS)
     val description = stringResource(R.string.content_description_fresh_copy)
     // Full round (owner, 7 Dec 2026), as the strip's pill
     AssistChip(
@@ -288,3 +288,6 @@ private fun FreshCopyChip(controller: KeyboardController, copy: FreshCopy) {
 private const val MASKED = "••••••••"
 
 private val FRESH_COPY_WIDTH = 200.dp
+
+/** More than the chip's 200 dp can show (review: a long line measured whole). */
+private const val CHIP_CHARACTERS = 200

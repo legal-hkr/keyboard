@@ -84,6 +84,16 @@ class KeyboardApplication : Application() {
     /** The emoji typed last (SPEC §12.1), in credential-encrypted storage: only once the phone is unlocked, on the main thread. */
     val emojiRecents: EmojiRecents by lazy { EmojiRecents.decode(getSharedPreferences(EMOJI_PREFERENCES, MODE_PRIVATE).getString(EMOJI_RECENTS, null)) }
 
+    /** Called when the recent emoji are cleared, for the keyboard to show none. */
+    var onRecentEmojiCleared: () -> Unit = {}
+
+    /** Clear recent emoji (owner, 7 Dec 2026, on Emoji's page): none remembered any more (after the first unlock only). */
+    fun clearRecentEmoji() {
+        emojiRecents.clear()
+        getSharedPreferences(EMOJI_PREFERENCES, MODE_PRIVATE).edit().remove(EMOJI_RECENTS).apply()
+        onRecentEmojiCleared()
+    }
+
     /** Remembers [emoji] among the recent ones and stores them (after the first unlock only). */
     fun addRecentEmoji(emoji: String) {
         emojiRecents.add(emoji)

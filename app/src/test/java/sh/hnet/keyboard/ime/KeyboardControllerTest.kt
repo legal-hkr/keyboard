@@ -1686,8 +1686,9 @@ class KeyboardControllerTest {
         tap(box(KeyKind.LETTERS))
         assertEquals(PanelKind.LETTERS, controller.panel)
         assertEquals(listOf(language), told)
-        // Android's switch from Emoji to a language, the same one too: the letters (review)
+        // Android's switch from Emoji to a language, the same one too: the letters (review); later than the answer to our own switch, which leaves nothing (review)
         controller.selectEmoji()
+        now += 2_000
         controller.selectLanguage(language)
         assertEquals(PanelKind.LETTERS, controller.panel)
         assertFalse(controller.androidOnEmoji)
@@ -1764,6 +1765,7 @@ class KeyboardControllerTest {
         // Android's switch to a language in the middle of a search closes it (review)
         tap(box(KeyKind.EMOJI))
         controller.startEmojiSearch()
+        now += 2_000
         controller.selectLanguage(controller.keyboard.tag)
         assertEquals(null, controller.emojiQuery)
         assertEquals(PanelKind.LETTERS, controller.panel)
@@ -1828,6 +1830,34 @@ class KeyboardControllerTest {
         assertEquals("late", controller.freshCopy?.text)
         wall += 1
         controller.expireFreshCopy()
+        assertEquals(null, controller.freshCopy)
+    }
+
+    @Test
+    fun `review before v0_2_0 - the emoji key over a keypad's letters, no Undo after an emoji, Voice input not in a password, a physical key closes the search`() {
+        // K2: ABC in a phone field, then the emoji key: Android's answer keeps the panel
+        start(InputType.TYPE_CLASS_PHONE)
+        tap(box(KeyKind.LETTERS))
+        tap(box(KeyKind.EMOJI))
+        controller.selectEmoji()
+        assertEquals(PanelKind.EMOJI, controller.panel)
+        // E10: an emoji after a corrected word leaves no Undo
+        contextual()
+        type("lets")
+        controller.typeEmoji("😀")
+        assertEquals(null, controller.undo)
+        // C9: Voice input not offered in a password field
+        controller.voiceInput = true
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        assertFalse(controller.voiceOffered)
+        start(InputType.TYPE_CLASS_TEXT)
+        assertTrue(controller.voiceOffered)
+        // E5: a physical key closes the emoji search and the fresh copy
+        tap(box(KeyKind.EMOJI))
+        controller.startEmojiSearch()
+        controller.copied("x", sensitive = false)
+        controller.physicalTyped()
+        assertEquals(null, controller.emojiQuery)
         assertEquals(null, controller.freshCopy)
     }
 }

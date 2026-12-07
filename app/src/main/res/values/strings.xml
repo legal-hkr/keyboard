@@ -223,6 +223,9 @@
     <string name="title_type_together">Type together with %1$s</string>
     <string name="desc_type_together">Suggestions and corrections in both languages</string>
     <string name="button_remove_language">Remove %1$s</string>
+    <string name="button_clear_recent_emoji">Clear recent emoji</string>
+    <string name="desc_clear_recent_emoji">Recently used emoji at the start of the panel</string>
+    <string name="msg_recent_emoji_cleared">Recent emoji cleared</string>
     <string name="title_emoji_key">Emoji key in place of the comma</string>
     <string name="desc_emoji_key">Off, emoji open only from the language switch</string>
     <string name="desc_emoji_key_on">Key in place of the comma</string>

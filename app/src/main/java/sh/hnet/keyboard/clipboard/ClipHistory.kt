@@ -45,13 +45,14 @@ class ClipHistory(initial: List<Clip> = emptyList()) {
         changed()
     }
 
-    /** Pins or unpins [text]; a pin beyond [MAX_PINNED] isn't taken (false). */
+    /** Pins or unpins [text]; a pin beyond [MAX_PINNED] isn't taken (false). Unpinned, it's a recent clip of [now] (owner, 7 Dec 2026: an old one went at the next look). */
     @Synchronized
-    fun pin(text: String, pinned: Boolean): Boolean {
+    fun pin(text: String, pinned: Boolean, now: Long = 0): Boolean {
         val index = clips.indexOfFirst { it.text == text }
         if (index < 0 || clips[index].pinned == pinned) return index >= 0
         if (pinned && clips.count { it.pinned } >= MAX_PINNED) return false
-        clips[index] = clips[index].copy(pinned = pinned)
+        clips[index] = if (pinned) clips[index].copy(pinned = true) else clips[index].copy(pinned = false, time = maxOf(now, clips[index].time))
+        if (!pinned) clips.sortByDescending { it.time }
         trim()
         changed()
         return true

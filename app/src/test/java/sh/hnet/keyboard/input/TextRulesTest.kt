@@ -101,4 +101,11 @@ class TextRulesTest {
         assertFalse(TextRules.wantsCapitals(Field(), true))
         assertFalse(TextRules.wantsCapitals(Field(capSentences = true, password = true), true))
     }
+
+    @Test
+    fun `a variation selector isn't part of a word (review, the word after an emoji composed nothing)`() {
+        assertFalse(TextRules.isWordChar('\uFE0F'))
+        assertTrue(TextRules.isWordChar('\u0301'))
+        assertEquals("", TextRules.lastWord("❤\uFE0F"))
+    }
 }

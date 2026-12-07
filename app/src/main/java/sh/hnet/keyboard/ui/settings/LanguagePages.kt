@@ -57,6 +57,7 @@ import sh.hnet.keyboard.ui.components.MAIN_ACTION_CLEARANCE
 import sh.hnet.keyboard.ui.components.MainActionButton
 import sh.hnet.keyboard.ui.components.SETTINGS_GROUP_GAP
 import sh.hnet.keyboard.ui.components.SETTINGS_ROW_GAP
+import sh.hnet.keyboard.ui.components.SettingsActionRow
 import sh.hnet.keyboard.ui.components.SettingsGroup
 import sh.hnet.keyboard.ui.components.SettingsPage
 import sh.hnet.keyboard.ui.components.SettingsRadioRow
@@ -339,6 +340,10 @@ fun KeyboardLanguageScreen(tag: String, onBack: () -> Unit) {
 private fun EmojiScreen(onBack: () -> Unit) {
     val (settings, update) = rememberKeyboardSettings()
     val remove = rememberRemoveLanguage()
+    val app = LocalContext.current.applicationContext as KeyboardApplication
+    val snackbars = LocalSnackbars.current
+    val scope = LocalMessageScope.current
+    val cleared = stringResource(R.string.msg_recent_emoji_cleared)
     if (settings.languages.none { it.tag == LayoutStore.EMOJI }) {
         LaunchedEffect(Unit) { onBack() }
         return
@@ -354,6 +359,16 @@ private fun EmojiScreen(onBack: () -> Unit) {
                     { on -> update { it.copy(emojiKey = on) } },
                     supporting = stringResource(R.string.desc_emoji_key),
                 )
+            }
+            // Clear recent emoji (owner, 7 Dec 2026: here, where Emoji's settings are)
+            row { shapes ->
+                SettingsActionRow(shapes, R.drawable.ic_schedule, stringResource(R.string.button_clear_recent_emoji), stringResource(R.string.desc_clear_recent_emoji)) {
+                    app.clearRecentEmoji()
+                    scope.launch {
+                        snackbars.currentSnackbarData?.dismiss()
+                        snackbars.showSnackbar(cleared, duration = SnackbarDuration.Short)
+                    }
+                }
             }
         }
         DestructiveButton(

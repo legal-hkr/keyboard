@@ -348,6 +348,20 @@ fun SettingsLinkRow(shapes: ListItemShapes, @DrawableRes icon: Int, title: Strin
     }
 }
 
+/** A row that does something on this page (no chevron: it opens nothing). */
+@Composable
+fun SettingsActionRow(shapes: ListItemShapes, @DrawableRes icon: Int, title: String, supporting: String? = null, onClick: () -> Unit) {
+    SegmentedListItem(
+        onClick = onClick,
+        shapes = shapes,
+        colors = settingsRowColors(),
+        leadingContent = { RowIcon(icon) },
+        supportingContent = supporting?.let { { Text(it) } },
+    ) {
+        Text(title)
+    }
+}
+
 /** A boolean setting: the whole row toggles, the switch shows the state. */
 @Composable
 fun SettingsSwitchRow(

@@ -181,7 +181,8 @@ private fun ClipCard(clip: Clip, onPaste: () -> Unit, onPin: (Boolean) -> Unit, 
                 .padding(12.dp),
         ) {
             Text(
-                clip.text,
+                // What four lines can show: a long text isn't measured whole on the main thread (review)
+                clip.text.take(CARD_CHARACTERS),
                 style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurface,
                 maxLines = 4,
@@ -235,3 +236,6 @@ private fun Modifier.placed(area: Area): Modifier {
 }
 
 private val CARD_SHAPE = RoundedCornerShape(12.dp)
+
+/** More than four lines of a card can hold. */
+private const val CARD_CHARACTERS = 1000

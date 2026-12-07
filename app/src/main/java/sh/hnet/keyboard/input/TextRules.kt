@@ -78,7 +78,8 @@ object TextRules {
     }
 
     /** A letter, a digit or a combining mark: what words are made of (an apostrophe joins them inside a word, [continuesWord]). */
-    fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() || c.category == CharCategory.NON_SPACING_MARK
+    /** A letter, digit or combining mark; not a variation selector (review: ❤️'s U+FE0F made the next word part of the emoji). */
+    fun isWordChar(c: Char): Boolean = c.isLetterOrDigit() || (c.category == CharCategory.NON_SPACING_MARK && c !in '\uFE00'..'\uFE0F')
 
     private const val APOSTROPHES = "'’"
 

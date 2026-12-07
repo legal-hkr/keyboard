@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.ime.Measures
@@ -86,7 +87,7 @@ import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
 val PREVIEW_ZONE = 24.dp
 
 /**
- * The keyboard's window (SPEC §2.1), top to bottom: the preview zone, the strip, the keys area and the system's navigation area, the ground (`surface-container`) continuing under it. Sizes are the default height's: a 48 dp strip and rows of 58 dp with 4 dp above and below in portrait, a 40 dp strip and rows at 0.7 of the pitch in landscape (§10.1). With a physical keyboard in use the keys are left out and the strip stays (§18).
+ * The keyboard's window (SPEC §2.1), top to bottom: the preview zone, the strip, the keys area and the system's navigation area, the ground (`surface-container`) continuing under it. Sizes are the default height's: a 48 dp strip and rows of 58 dp with 4 dp above and below in portrait, a 40 dp strip and rows at 0.75 of the pitch with 4 dp between them in landscape (§10.1, owner 7 Dec 2026). With a physical keyboard in use the keys are left out and the strip stays (§18).
  */
 @Composable
 fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown: Boolean, keysWanted: Boolean?, onKeys: () -> Unit, onOpenSettings: () -> Unit, autofill: List<AutofillChip> = emptyList()) {
@@ -120,7 +121,8 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
             // Only with the keys shown: over a physical keyboard the tools stay (review)
             val kind = when {
                 controller.emojiQuery != null && keysShown -> StripKind.QUERY
-                controller.panel == PanelKind.EMOJI && keysShown -> StripKind.PILL
+                // Once the emoji are read: a search before would wait for them on the main thread (review)
+                controller.panel == PanelKind.EMOJI && keysShown && controller.emoji != null -> StripKind.PILL
                 // A learned word's long press: the strip asks before forgetting it (SPEC §6.5)
                 controller.removing != null && suggesting && !controller.toolsShown && !clipboard -> StripKind.REMOVE
                 offers && !controller.toolsShown && !clipboard -> StripKind.AUTOFILL
@@ -130,12 +132,20 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
             val dim = popupDim(controller)
             // The tools button where the tools stand in for the suggestions or the offers, one for all of them, so its icon turns into ✕ and back (owner, 7 Dec 2026); not while the clipboard's panel shows the tools (review: it couldn't bring the suggestions back)
             val toolsButton = (suggesting || offers) && !clipboard && kind in TOOLS_BUTTON
+            // Voice input beside the suggestions and the tools, not in a password or no-learning field (owner, 7 Dec 2026)
+            val voice = controller.voiceOffered && kind in VOICE
             val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             val spatial = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 // Coming and going with its width, so the strip beside it doesn't jump (review)
-                AnimatedVisibility(toolsButton, enter = fadeIn(effects) + expandHorizontally(spatial), exit = fadeOut(effects) + shrinkHorizontally(spatial)) {
-                    ToolsToggle(checked = kind == StripKind.TOOLS, onToggle = { controller.toolsShown = kind != StripKind.TOOLS }, dim)
+                // As tall as the strip: M3's buttons take 48 dp, more than landscape's 40 (review)
+                AnimatedVisibility(toolsButton, Modifier.height(strip), enter = fadeIn(effects) + expandHorizontally(spatial), exit = fadeOut(effects) + shrinkHorizontally(spatial)) {
+                    ToolsToggle(
+                        modifier = Modifier.blockedWhile(transition.targetState != EnterExitState.Visible),
+                        checked = kind == StripKind.TOOLS,
+                        onToggle = { controller.toolsShown = kind != StripKind.TOOLS },
+                        dim = dim,
+                    )
                 }
                 // The strip's contents crossfade; the tools come out of their button one by one and go back in reverse (owner, 7 Dec 2026)
                 AnimatedContent(
@@ -155,7 +165,7 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                     // Leaving, no longer tapped: a touch meant for the new strip doesn't reach the tools going back (review)
                     val motion = this
                     val leaving = transition.targetState != EnterExitState.Visible
-                    Box(Modifier.pointerInput(leaving) { if (leaving) awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }) {
+                    Box(Modifier.blockedWhile(leaving)) {
                     when (shown) {
                         StripKind.QUERY -> EmojiQueryStrip(controller, strip, dim)
                         StripKind.PILL -> EmojiSearchPill(controller, strip, dim)
@@ -166,6 +176,8 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                         StripKind.TOOLS -> Strip(
                 height = strip,
                 motion = motion,
+                before = toolsButton,
+                after = voice,
                 editing = editing,
                 clipboard = clipboard,
                 oneHanded = controller.oneHanded.on.takeIf { !large },
@@ -182,8 +194,8 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                     }
                 }
                 // Voice input at the strip's end, one for the suggestions and the tools, so it stays put while they change (owner, 7 Dec 2026)
-                AnimatedVisibility(controller.voiceInput && kind in VOICE, enter = fadeIn(effects) + expandHorizontally(spatial), exit = fadeOut(effects) + shrinkHorizontally(spatial)) {
-                    Box(Modifier.padding(end = 4.dp).dimmed(dim)) { VoiceButton(controller) }
+                AnimatedVisibility(voice, Modifier.height(strip), enter = fadeIn(effects) + expandHorizontally(spatial), exit = fadeOut(effects) + shrinkHorizontally(spatial)) {
+                    Box(Modifier.padding(end = 4.dp).dimmed(dim).blockedWhile(transition.targetState != EnterExitState.Visible), contentAlignment = Alignment.Center) { VoiceButton(controller) }
                 }
             }
             // With a physical keyboard the keys stay hidden, but the editing panel opens from its tool
@@ -239,7 +251,7 @@ fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean, sho
  * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row (after the window's tools button where it stands in for the suggestions, before the window's Voice input), spaced evenly from the start to the end, Settings last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, motion: AnimatedVisibilityScope, editing: Boolean, clipboard: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onClipboard: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, motion: AnimatedVisibilityScope, before: Boolean, after: Boolean, editing: Boolean, clipboard: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onClipboard: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toggleColors = IconButtonDefaults.iconToggleButtonColors(
         contentColor = scheme.onSurfaceVariant,
@@ -247,9 +259,10 @@ private fun Strip(height: Dp, motion: AnimatedVisibilityScope, editing: Boolean,
         checkedContentColor = scheme.onSecondaryContainer,
     )
     Row(
-        // Its buttons faded with the keys under a popup, the ground as it is
-        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        // Its buttons faded with the keys under a popup, the ground as it is; no margin where a neighbor stands
+        modifier = Modifier.fillMaxWidth().height(height).padding(start = if (before) 0.dp else 4.dp, end = if (after) 0.dp else 4.dp).dimmed(dim),
+        // The same space between every two buttons, the window's tools button and Voice input beside it counted (owner, 7 Dec 2026: Settings stood against the mic)
+        horizontalArrangement = remember(before, after) { Spread(before, after) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Each tool's place among those shown, for the order they come and go in (fixed, not counted while composing; review); from the start whatever the phone's direction (review)
@@ -309,6 +322,28 @@ private fun Strip(height: Dp, motion: AnimatedVisibilityScope, editing: Boolean,
     }
 }
 
+/** Touches taken and dropped while [blocked]: a strip or a button on its way out answers nothing (review). */
+private fun Modifier.blockedWhile(blocked: Boolean): Modifier = pointerInput(blocked) {
+    if (blocked) awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } }
+}
+
+/**
+ * The tools spread with the same space between every two, as `SpaceBetween` would, counting a neighbor [before] (the window's tools button) and [after] (Voice input) as one more space at that end (owner, 7 Dec 2026).
+ */
+private class Spread(private val before: Boolean, private val after: Boolean) : Arrangement.Horizontal {
+    override fun Density.arrange(totalSize: Int, sizes: IntArray, layoutDirection: LayoutDirection, outPositions: IntArray) {
+        if (sizes.isEmpty()) return
+        val gaps = sizes.size - 1 + (if (before) 1 else 0) + (if (after) 1 else 0)
+        val gap = if (gaps > 0) (totalSize - sizes.sum()).coerceAtLeast(0).toFloat() / gaps else 0f
+        var x = if (before) gap else 0f
+        sizes.forEachIndexed { index, size ->
+            val start = x.roundToInt()
+            outPositions[index] = if (layoutDirection == LayoutDirection.Rtl) totalSize - start - size else start
+            x += size + gap
+        }
+    }
+}
+
 /** What the strip shows: the emoji search's query or its pill, a removal's question, the password manager's offers, the suggestions, or the tools. */
 private enum class StripKind { QUERY, PILL, REMOVE, AUTOFILL, SUGGESTIONS, TOOLS }
 
@@ -326,11 +361,11 @@ private val TOOLS_BUTTON = setOf(StripKind.AUTOFILL, StripKind.SUGGESTIONS, Stri
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ToolsToggle(checked: Boolean, onToggle: () -> Unit, dim: State<Float>) {
+private fun ToolsToggle(checked: Boolean, onToggle: () -> Unit, dim: State<Float>, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val turn by animateFloatAsState(if (checked) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "tools")
     val label = stringResource(R.string.tooltip_tools)
-    Box(Modifier.padding(start = 4.dp).dimmed(dim)) {
+    Box(modifier.padding(start = 4.dp).dimmed(dim), contentAlignment = Alignment.Center) {
         TooltipBox(
             positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
             tooltip = { PlainTooltip { Text(label) } },

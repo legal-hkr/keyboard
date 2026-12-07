@@ -217,6 +217,9 @@
     <string name="title_type_together">Pisz razem z: %1$s</string>
     <string name="desc_type_together">Podpowiedzi i poprawki w obu językach</string>
     <string name="button_remove_language">Usuń: %1$s</string>
+    <string name="button_clear_recent_emoji">Wyczyść ostatnie emoji</string>
+    <string name="desc_clear_recent_emoji">Ostatnio użyte emoji na początku panelu</string>
+    <string name="msg_recent_emoji_cleared">Wyczyszczono ostatnie emoji</string>
     <string name="title_emoji_key">Klawisz emoji zamiast przecinka</string>
     <string name="desc_emoji_key">Po wyłączeniu emoji otwiera tylko przełącznik języków</string>
     <string name="desc_emoji_key_on">Klawisz zamiast przecinka</string>

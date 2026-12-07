@@ -62,8 +62,13 @@ class BackupManager(context: Context) {
         val learned = app as KeyboardApplication
         val words = learned.userWords.all()
         val pairs = learned.userPairs.all()
-        // The pinned clips where the history could be read (owner, 7 Dec 2026)
-        val clips = if (clipsRead()) learned.clipHistory.all() else emptyList()
+        // The pinned clips (owner, 7 Dec 2026); a history that can't be read refuses the backup as the learned words do, rather than one that looks whole without them (review)
+        if (!clipsRead()) {
+            val name = displayNameOff(uri)
+            withContext(Dispatchers.IO) { removeDocument(uri) }
+            return Created.Failed(name, "Clipboard history can't be read")
+        }
+        val clips = learned.clipHistory.all()
         return save(uri, LAST_DATA_BACKUP, _lastDataBackup) {
             DataBackup.encode(DataBackup.of(words, pairs, BuildConfig.VERSION_NAME.removePrefix("v"), BuildConfig.VERSION_CODE.toLong(), Instant.now().toString(), clips))
         }

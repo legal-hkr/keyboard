@@ -217,6 +217,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             app.emojiSearch(searchLanguages())
         }
         controller.searchEmoji = { query -> app.emojiSearch(searchLanguages()).search(query) }
+        app.onRecentEmojiCleared = { controller.emojiRecents = emptyList() }
         controller.onEmoji = { emoji ->
             if (unlocked.value) {
                 app.addRecentEmoji(emoji)
@@ -296,6 +297,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     override fun onWindowHidden() {
         super.onWindowHidden()
         saveUserWords()
+        expireClips()
         controller.finish()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
     }
@@ -344,9 +346,17 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         }
         // A voice input method to hand over to (SPEC §15): its tool shows only then
         controller.voiceInput = voiceMethod() != null
-        // A restart (a rotation) on Android's Emoji keeps it: the panel stays (review)
-        if (!(restarting && controller.androidOnEmoji)) tellAndroid()
+        // The fresh copy's minute and the recent clips' time, checked as a field starts (review: after a sleep they outlived them)
+        controller.expireFreshCopy()
+        expireClips()
+        // The history read since by the Settings page or a backup: taken up (review: the panel said it can't be read)
+        if (controller.clipHistory == null && this.app.clipsRead) {
+            controller.clipsUnreadable = false
+            controller.clipHistory = this.app.clipHistory
+        }
         controller.start(Field.of(info.inputType, info.imeOptions), info.initialSelStart, info.initialSelEnd, restarting)
+        // Android to the keyboard's language, unless a restart kept the emoji panel (review: a restart with another Field closed it and left Android on Emoji)
+        if (!controller.androidOnEmoji) tellAndroid()
     }
 
     /** The list Android's enabled languages were last set to by this keyboard. */
@@ -461,7 +471,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         val emojiOn = controller.settings.languages.any { it.tag == LayoutStore.EMOJI }
         // Emoji through Android's switch (owner, 7 Dec 2026): the panel, the language staying for ABC; off the user's list (enabled in Android's own settings), Android set back to the list and to the language (review)
         if (tag == LayoutStore.EMOJI) {
-            if (emojiOn) {
+            // With the keys hidden (a physical keyboard), Emoji shows nothing: Android back to the language (owner, 7 Dec 2026)
+            if (emojiOn && keysShown.value) {
                 controller.selectEmoji()
             } else {
                 EnabledSubtypes.sync(this, controller.settings.languages.map { it.tag })
@@ -481,6 +492,14 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         val current = subtypeOf(controller.keyboard.tag)
         val forced = current != null && manager.getEnabledInputMethodSubtypeList(null, false).none { it == current }
         controller.selectLanguage(tag, chosenByUser = !forced)
+    }
+
+    /** The recent clips past their time go from the history and its file (review: they stayed on the disk until the next copy). */
+    private fun expireClips() {
+        if (!app.clipsRead) return
+        val before = app.clipHistory.changes
+        app.clipHistory.expire(System.currentTimeMillis(), controller.settings.clipboardKeep)
+        if (app.clipHistory.changes != before) app.saveClips()
     }
 
     /** An enabled input method with a voice subtype, not this one (SPEC §15): its id and that subtype. */
@@ -648,10 +667,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // Android's answer now: [physical] isn't followed while the window is hidden (review)
         if (keysWanted.value && isInputViewShown && keysShown.value && typedOnPhysical(event) && !super.onEvaluateInputViewShown()) wantKeys(false)
         // As a letter on the keys: the strip goes back from the tools to what the field shows (review)
-        if (typedOnPhysical(event)) {
-            controller.toolsShown = false
-            controller.dismissFreshCopy()
-        }
+        if (typedOnPhysical(event)) controller.physicalTyped()
         return super.onKeyDown(keyCode, event)
     }
 

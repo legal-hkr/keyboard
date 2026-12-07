@@ -51,4 +51,16 @@ class ClipHistoryTest {
         history.restore(removed)
         assertEquals(changes, history.changes)
     }
+
+    @Test
+    fun `an unpinned clip is a recent one of now, not of its first copy (owner, 7 Dec 2026)`() {
+        val history = ClipHistory()
+        history.add("old", 1)
+        history.pin("old", true)
+        history.add("new", 100)
+        history.pin("old", false, now = 1_000)
+        assertEquals(listOf("old", "new"), history.all().map { it.text })
+        history.expire(now = 1_000 + ClipKeep.MINUTES_15.millis, keep = ClipKeep.MINUTES_15)
+        assertEquals(listOf("old"), history.all().map { it.text })
+    }
 }

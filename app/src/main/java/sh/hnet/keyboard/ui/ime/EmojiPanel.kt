@@ -160,7 +160,8 @@ fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState:
                                             press = PressInteraction.Press(down.position).also { interactions.tryEmit(it) }
                                         }
                                     }
-                                    val hold = if (choices.isEmpty()) Long.MAX_VALUE else viewConfiguration.longPressTimeoutMillis
+                                    // The keyboard's own long-press delay, as on the keys (owner, 7 Dec 2026)
+                                    val hold = if (choices.isEmpty()) Long.MAX_VALUE else controller.settings.longPressMs.coerceAtLeast(PRESS_DELAY_MS + 1)
                                     var outcome = withTimeoutOrNull(PRESS_DELAY_MS) { awaitOutcome(down) }
                                     if (outcome == null) {
                                         pressed()

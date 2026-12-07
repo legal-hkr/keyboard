@@ -499,6 +499,11 @@ class KeyboardController(
 
     fun update(settings: KeyboardSettings) {
         if (settings == this.settings) return
+        // Only the skin tone (chosen in the panel): nothing on the keys changes, a gesture in progress goes on (review)
+        if (settings.copy(emojiTone = this.settings.emojiTone) == this.settings) {
+            this.settings = settings
+            return
+        }
         val before = this.settings
         // The keys change under no finger (review: Settings beside the keyboard in split screen)
         if (machine.active) apply(machine.cancel())
@@ -530,13 +535,14 @@ class KeyboardController(
 
     /** Android's current subtype changed (its own language switch, or the keyboard starting): the keyboard of that language, where the list has it. Android's late answer to an earlier switch of ours is not one (review: two quick taps flipped back). */
     fun selectLanguage(tag: String?, chosenByUser: Boolean = true) {
-        // Android's switch from Emoji to a language: the letters (review: the panel stayed)
-        leaveEmoji()
+        // Our own switch's answer first: it leaves nothing (review: a late answer to ABC closed the panel the emoji key had just opened)
         val asked = asked
         if (asked != null && clock() - askedAt < ANSWER_MS) {
             if (tag == asked) this.asked = null
             return
         }
+        // Android's switch from Emoji to a language: the letters (review: the panel stayed)
+        leaveEmoji()
         val chosen = keyboards.firstOrNull { it.tag == tag } ?: return
         if (chosen == keyboard) return
         if (machine.active) apply(machine.cancel())
@@ -763,7 +769,8 @@ class KeyboardController(
                     write(typed)
                 }
             }
-            corrected?.let { (original, correction) -> undo = Undo(original, correction, typed) }
+            // No Undo after an emoji (owner, 7 Dec 2026): Delete then takes the emoji, not the word's correction
+            if (word) corrected?.let { (original, correction) -> undo = Undo(original, correction, typed) }
         }
         lastSpace = null
         if (panel == PanelKind.SYMBOLS || panel == PanelKind.SYMBOLS_MORE) lettersAfterSpace = !typed.all { it.isDigit() }
@@ -841,7 +848,8 @@ class KeyboardController(
 
     /** Emoji chosen in Android's switch: its panel where the field shows letters; a keypad's field stays as it is, and Android goes back to the language. */
     fun selectEmoji() {
-        if (field.keypad != Keypad.LETTERS) {
+        // A keypad's field: Android back to the language, unless the panel is open already (opened from the letters reached by ABC; review: Android's answer to the key closed it again)
+        if (field.keypad != Keypad.LETTERS && panel != PanelKind.EMOJI) {
             asked = keyboard.tag
             askedAt = clock()
             onKeyboard(keyboard)
@@ -863,6 +871,8 @@ class KeyboardController(
 
     /** A copy just made (the service's clipboard listener), whatever the history keeps. */
     fun copied(text: String, sensitive: Boolean) {
+        // A document copied whole isn't offered (review: it would be measured on the main thread and may not fit one paste)
+        if (text.length > ClipHistory.MAX_LENGTH) return
         freshCopy = FreshCopy(text, sensitive, wallClock())
     }
 
@@ -886,6 +896,22 @@ class KeyboardController(
 
     /** Whether a voice input method is on the phone to hand over to (SPEC §15; the service's, at each field). */
     var voiceInput by mutableStateOf(false)
+
+    /** Voice input offered here: not in a password or no-learning field (owner, 7 Dec 2026: what's spoken goes to another keyboard, often a service on the Internet). */
+    val voiceOffered: Boolean get() = voiceInput && this.field.privacy != Privacy.PASSWORD && this.field.privacy != Privacy.NO_LEARNING
+
+    /** A key typed on a physical keyboard: the fresh copy and the emoji search end, Android's Emoji goes back to the language (review: the search stayed open behind hidden keys). */
+    fun physicalTyped() {
+        freshCopy = null
+        toolsShown = false
+        if (emojiQuery != null) stopEmojiSearch()
+        if (androidOnEmoji) {
+            leaveEmoji()
+            asked = keyboard.tag
+            askedAt = clock()
+            onKeyboard(keyboard)
+        }
+    }
 
     /** The Voice input tool: the service switches to that input method, Android coming back to this one when it's done. */
     var onVoiceInput: () -> Unit = {}
@@ -943,6 +969,8 @@ class KeyboardController(
 
     /** A clip tapped (SPEC §13.1): pasted where the cursor is (the word being typed ends first), the panel staying for more. */
     fun pasteClip(text: String) {
+        // Pasted: the same text isn't offered fresh again (review)
+        if (freshCopy?.text == text) freshCopy = null
         feedback.keyDown()
         feedback.keyUp(KeyKind.CHAR)
         undo = null
@@ -952,7 +980,13 @@ class KeyboardController(
         // The word being typed stays as typed, as before a cursor move
         target.batch {
             finishWord()
-            write(text)
+            // A terminal takes a long text whole, not key by key (review: 100,000 characters were 200,000 key events)
+            if (field.raw && text.length > RAW_PASTE_KEYS) {
+                target.commit(text)
+                advance(text.length)
+            } else {
+                write(text)
+            }
         }
         updateCapitals()
     }
@@ -960,7 +994,7 @@ class KeyboardController(
     /** Pins or unpins [text]; false where twenty are pinned already. */
     fun pinClip(text: String, pinned: Boolean): Boolean {
         val history = clipHistory ?: return false
-        val done = history.pin(text, pinned)
+        val done = history.pin(text, pinned, wallClock())
         clipsChanged()
         return done
     }
@@ -1738,7 +1772,11 @@ class KeyboardController(
             "select_all" -> target.menu(AndroidR.id.selectAll)
             "copy" -> if (canCopy) target.menu(AndroidR.id.copy)
             "cut" -> if (canCopy) target.menu(AndroidR.id.cut)
-            "paste" -> target.menu(AndroidR.id.paste)
+            "paste" -> {
+                // The clipboard pasted: its fresh copy isn't offered again (review)
+                freshCopy = null
+                target.menu(AndroidR.id.paste)
+            }
         }
     }
 
@@ -1779,6 +1817,7 @@ class KeyboardController(
                 fromKeypad = fromKeypad,
                 emojiKey = settings.emojiKey && settings.languages.any { it.tag == LayoutStore.EMOJI },
                 emojiSearch = emojiQuery != null,
+                overKeypad = panel == PanelKind.CLIPBOARD && beforeClipboard == PanelKind.KEYPAD,
             ),
         ).let { rows ->
             // The editing panel's actions stay under the thumb: mirrored for the left hand (SPEC §14)
@@ -1919,3 +1958,6 @@ data class FreshCopy(val text: String, val sensitive: Boolean, val time: Long)
 
 /** SPEC §7.3: a copy is fresh for 60 s. */
 const val FRESH_COPY_MS = 60_000L
+
+/** A terminal (raw field) gets a pasted text this long key by key; a longer one as text (review). */
+private const val RAW_PASTE_KEYS = 200

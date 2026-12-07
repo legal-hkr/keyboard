@@ -87,6 +87,8 @@ data class PanelInput(
     val emojiKey: Boolean = false,
     /** The letters typing into the emoji search (SPEC §12.3): `?123`'s place leads back to the emoji, the comma stays a comma. */
     val emojiSearch: Boolean = false,
+    /** The clipboard panel opened over the field's keypad: as tall as the keypad, not the letters (review). */
+    val overKeypad: Boolean = false,
 )
 
 /**
@@ -226,7 +228,9 @@ object Panels {
      * The clipboard panel (SPEC §13.1): an empty slot as tall as the letters' rows above their bottom one, where the clips are drawn, then `ABC` and an empty slot for Clear all. The keyboard keeps its height.
      */
     private fun clipboard(input: PanelInput, next: () -> Int): List<PanelRow> {
-        val above = input.layout.rows.size.coerceAtLeast(1) + if (input.numberRow) NUMBER_ROW_HEIGHT else 0f
+        // Over a keypad the keyboard keeps the keypad's height (review: it grew by the number row)
+        val keypad = keypadName(input.field.keypad)?.let { input.extras[it] }?.takeIf { input.overKeypad }
+        val above = keypad?.let { (it.rows.size - 1).coerceAtLeast(1).toFloat() } ?: (input.layout.rows.size.coerceAtLeast(1) + if (input.numberRow) NUMBER_ROW_HEIGHT else 0f)
         return listOf(
             PanelRow(listOf(Key(next(), KeyKind.EMPTY, width = 10f, style = KeyStyle.EMPTY)), stretch = true, height = above),
             PanelRow(

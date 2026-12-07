@@ -73,6 +73,8 @@ class EmojiRecents(initial: List<String> = emptyList()) {
 
     fun encode(): String = items.joinToString("\n")
 
+    fun clear() = items.clear()
+
     companion object {
         const val MAX = 32
 
