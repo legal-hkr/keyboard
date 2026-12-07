@@ -195,7 +195,12 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
         // The emoji panel's grid and categories over its empty slots (SPEC §12.1): touches there are theirs, the slots being no keys
         if (controller.panel == PanelKind.EMOJI) {
             val slots = geometry.keys.filter { it.key.kind == KeyKind.EMPTY }
-            if (slots.size == 2) EmojiPanel(controller, slots[0].visual, slots[1].visual, emojiGrid)
+            // The grid from edge to edge of the screen (owner, 7 Dec 2026, as the search's results), its emoji starting where the slot does; within the keys' block in one-handed mode, where its buttons are beside it
+            if (slots.size == 2) {
+                val slot = slots[0].visual
+                val across = if (controller.sideColumn == null) slot.copy(left = 0f, right = geometry.width) else slot
+                EmojiPanel(controller, across, slots[1].visual, emojiGrid, inset = slot.left - across.left to across.right - slot.right)
+            }
         }
         controller.sideColumn?.let { SideButtons(controller, it, Modifier.dimmed(dim)) }
         Overlays(controller, measures, geometry.width)

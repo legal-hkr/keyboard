@@ -9,6 +9,7 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
@@ -79,7 +80,7 @@ private sealed interface GridItem {
  * The emoji panel over the keys area's empty slots (SPEC §12.1, owner 7 Dec 2026: no headers, four rows, scrolling sideways): the grid in [grid], four rows of emoji filled column by column (twice as much space between the columns as between the rows), the recent ones first (left out while there are none), the categories one after another with a gap twice the emoji's own between them; the categories' bar in [bar], between `ABC` and Delete, its current one following the grid and a tap scrolling the grid to it. A tap types the emoji and the panel stays.
  */
 @Composable
-fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState: LazyGridState) {
+fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState: LazyGridState, inset: Pair<Float, Float> = 0f to 0f) {
     val set = controller.emoji ?: return
     // The recent ones as typed, followed while they're out of sight (owner, 7 Dec 2026: they waited for the panel to open again); in sight they stay as they are, a tap there would reorder them under the finger (review). The grid keeps its place by key, so a change out of sight doesn't move it
     var recents by remember(set) { mutableStateOf(controller.emojiRecents) }
@@ -124,6 +125,8 @@ fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState:
         state = gridState,
         // Faded with the keys under a popup (the tones' too; review)
         modifier = Modifier.placed(grid).dimmed(dim).onGloballyPositioned { gridOrigin = it.positionInRoot() },
+        // Where the emoji start and end at rest (the keys' margins), scrolling out to the edges
+        contentPadding = with(density) { PaddingValues(start = inset.first.toDp(), end = inset.second.toDp()) },
     ) {
         items.forEach { item ->
             when (item) {
