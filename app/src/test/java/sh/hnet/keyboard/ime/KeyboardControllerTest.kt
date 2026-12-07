@@ -1633,4 +1633,44 @@ class KeyboardControllerTest {
             centeredWidth = 600f,
         )
     }
+
+    @Test
+    fun `the emoji key opens the emoji panel, an emoji ends the word as punctuation would, ABC goes back (owner, 7 Dec 2026)`() {
+        val remembered = mutableListOf<String>()
+        controller.onEmoji = { remembered += it }
+        start(InputType.TYPE_CLASS_TEXT)
+        type("ala")
+        tap(box(KeyKind.EMOJI))
+        assertEquals(PanelKind.EMOJI, controller.panel)
+        controller.typeEmoji("😀")
+        assertEquals("ala😀", field.text.toString())
+        assertEquals(listOf("😀"), remembered)
+        assertEquals(PanelKind.EMOJI, controller.panel)
+        tap(box(KeyKind.DELETE))
+        assertEquals("ala", field.text.toString())
+        tap(box(KeyKind.LETTERS))
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        // Nothing remembered from a password field
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        tap(box(KeyKind.EMOJI))
+        controller.typeEmoji("🙂")
+        assertEquals(listOf("😀"), remembered)
+    }
+
+    @Test
+    fun `an emoji is never part of a word, nor remembered with Learn new words off (review)`() {
+        contextual()
+        val remembered = mutableListOf<String>()
+        controller.onEmoji = { remembered += it }
+        type("it")
+        assertTrue(field.composingStart >= 0)
+        // U+2139 is a letter to Unicode, its VS16 a mark
+        controller.typeEmoji("ℹ️")
+        assertEquals("itℹ️", field.text.toString())
+        assertEquals(-1, field.composingStart)
+        assertEquals(listOf("ℹ️"), remembered)
+        controller.update(controller.settings.copy(learn = false))
+        controller.typeEmoji("😀")
+        assertEquals(listOf("ℹ️"), remembered)
+    }
 }

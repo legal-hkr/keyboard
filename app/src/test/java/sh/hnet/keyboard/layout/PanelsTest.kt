@@ -255,4 +255,23 @@ class PanelsTest {
         val first = Panels.build(Fixtures.input(kind = PanelKind.KEYPAD, field = field(InputType.TYPE_CLASS_PHONE)))[0].keys[0]
         assertEquals(Panels.PAUSE, first.text)
     }
+
+    @Test
+    fun `the emoji key in the comma's place on the letters, the symbols keep the comma (owner, 7 Dec 2026)`() {
+        val letters = Panels.build(Fixtures.input().copy(emojiKey = true)).last().keys
+        assertEquals(listOf(KeyKind.SYMBOLS, KeyKind.EMOJI, KeyKind.SPACE, KeyKind.CHAR, KeyKind.ACTION), letters.map { it.kind })
+        assertEquals(",", Panels.build(Fixtures.input()).last().keys[1].text)
+        assertEquals(",", Panels.build(Fixtures.input(kind = PanelKind.SYMBOLS).copy(emojiKey = true)).last().keys[1].text)
+    }
+
+    @Test
+    fun `the emoji panel keeps the letters' height, its grid and categories in empty slots`() {
+        val rows = Panels.build(Fixtures.input(kind = PanelKind.EMOJI))
+        assertEquals(4f, rows.sumOf { it.height.toDouble() }.toFloat(), 0.001f)
+        assertEquals(listOf(KeyKind.EMPTY), rows[0].keys.map { it.kind })
+        assertEquals(listOf(KeyKind.LETTERS, KeyKind.EMPTY, KeyKind.DELETE), rows[1].keys.map { it.kind })
+        assertTrue(rows[1].keys.last().repeats)
+        val withNumbers = Panels.build(Fixtures.input(kind = PanelKind.EMOJI, numberRow = true))
+        assertEquals(Panels.build(Fixtures.input(numberRow = true)).sumOf { it.height.toDouble() }, withNumbers.sumOf { it.height.toDouble() }, 0.001)
+    }
 }

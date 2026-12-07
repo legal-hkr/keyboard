@@ -14,6 +14,7 @@
     <string name="title_licenses_dictionaries">Słowniki</string>
     <string name="label_cc_by_4_license">Creative Commons Attribution 4.0 International (CC BY 4.0)</string>
     <string name="label_cc_by_3_license">Creative Commons Attribution 3.0 Unported (CC BY 3.0)</string>
+    <string name="label_unicode_license">Unicode License v3</string>
     <string name="label_bsd_license">BSD 3-Clause License</string>
     <string name="button_close">Zamknij</string>
     <string name="title_settings_group_app">Aplikacja</string>
@@ -67,6 +68,17 @@
     <string name="content_description_key_delete">Usuń</string>
     <string name="content_description_key_symbols">Symbole</string>
     <string name="content_description_key_letters">Litery</string>
+    <string name="content_description_key_emoji">Emoji</string>
+    <string name="label_emoji_recent">Ostatnie</string>
+    <string name="label_emoji_smileys">Buźki i emocje</string>
+    <string name="label_emoji_people">Ludzie</string>
+    <string name="label_emoji_nature">Zwierzęta i przyroda</string>
+    <string name="label_emoji_food">Jedzenie i picie</string>
+    <string name="label_emoji_travel">Podróże i miejsca</string>
+    <string name="label_emoji_activities">Aktywności</string>
+    <string name="label_emoji_objects">Przedmioty</string>
+    <string name="label_emoji_symbols">Symbole</string>
+    <string name="label_emoji_flags">Flagi</string>
     <string name="content_description_action_enter">Nowy wiersz</string>
     <string name="content_description_action_go">Przejdź</string>
     <string name="content_description_action_search">Szukaj</string>

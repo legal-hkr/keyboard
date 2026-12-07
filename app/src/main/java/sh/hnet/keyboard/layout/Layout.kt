@@ -41,6 +41,9 @@ enum class KeyKind {
 
     /** The editing panel's commands (SPEC §14), named by the key's text: the arrows, line and text start and end, select, select all, copy, cut, paste. */
     EDIT,
+
+    /** The emoji panel (SPEC §12), in the comma's place while its key is on (owner, 7 Dec 2026). */
+    EMOJI,
 }
 
 /**

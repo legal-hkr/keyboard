@@ -1,6 +1,7 @@
 package sh.hnet.keyboard
 
 import android.app.Application
+import android.graphics.Paint
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -17,6 +18,8 @@ import kotlinx.coroutines.launch
 import sh.hnet.keyboard.backup.BackupManager
 import sh.hnet.keyboard.dictionary.AddedDictionaries
 import sh.hnet.keyboard.dictionary.BundledDictionaries
+import sh.hnet.keyboard.emoji.EmojiRecents
+import sh.hnet.keyboard.emoji.EmojiSet
 import sh.hnet.keyboard.ime.EnabledSubtypes
 import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.learn.LearnedStore
@@ -53,6 +56,22 @@ class KeyboardApplication : Application() {
 
     /** The dictionaries added from files (SPEC §3.12), for the languages without a bundled one. */
     val addedDictionaries: AddedDictionaries by lazy { AddedDictionaries(this) }
+
+    /** The emoji the phone's font draws (SPEC §12.1: `Paint.hasGlyph`, a few thousand checks), once a process: read it off the main thread. A font updated with the system restarts the process. */
+    val emoji: EmojiSet by lazy {
+        val paint = Paint()
+        val all = runCatching { assets.open(EMOJI_FILE).bufferedReader().use { EmojiSet.parse(it.readText()) } }.getOrElse { EmojiSet(emptyMap()) }
+        all.filter { paint.hasGlyph(it) }
+    }
+
+    /** The emoji typed last (SPEC §12.1), in credential-encrypted storage: only once the phone is unlocked, on the main thread. */
+    val emojiRecents: EmojiRecents by lazy { EmojiRecents.decode(getSharedPreferences(EMOJI_PREFERENCES, MODE_PRIVATE).getString(EMOJI_RECENTS, null)) }
+
+    /** Remembers [emoji] among the recent ones and stores them (after the first unlock only). */
+    fun addRecentEmoji(emoji: String) {
+        emojiRecents.add(emoji)
+        getSharedPreferences(EMOJI_PREFERENCES, MODE_PRIVATE).edit().putString(EMOJI_RECENTS, emojiRecents.encode()).apply()
+    }
 
     /** The user's words, one set for the keyboard and the app's pages; empty until read after the first unlock (the keyboard service reads them). */
     val userWords = UserWords().also { words -> words.onChange = { learnedChanges.value = words.changes } }
@@ -168,5 +187,11 @@ class KeyboardApplication : Application() {
             val saved = writes.map { it() }.all { it }
             if (done != null) mainThread.post { done(saved) }
         }
+    }
+
+    private companion object {
+        const val EMOJI_FILE = "emoji/emoji.txt"
+        const val EMOJI_PREFERENCES = "emoji"
+        const val EMOJI_RECENTS = "recents"
     }
 }

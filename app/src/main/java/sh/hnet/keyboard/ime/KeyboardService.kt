@@ -65,6 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.MainActivity
 import sh.hnet.keyboard.Preferences
@@ -197,6 +198,18 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             if (app != null && controller.settings.rememberPerApp) (application as KeyboardApplication).appScope.launch(Dispatchers.Main) { preferences.setAppLanguage(app, tag) }
         }
         controller.suggesterFor = ::suggesterFor
+        // The emoji the font draws, checked off the main thread once a process (SPEC §12.1); the panel waits for them
+        // On a thread of its own: on the suggestions' one, the first suggestions waited for it (review)
+        app.appScope.launch(Dispatchers.Default) {
+            val emoji = app.emoji
+            withContext(Dispatchers.Main) { controller.emoji = emoji }
+        }
+        controller.onEmoji = { emoji ->
+            if (unlocked.value) {
+                app.addRecentEmoji(emoji)
+                controller.emojiRecents = app.emojiRecents.all
+            }
+        }
         // Suggestions off the main thread, one request at a time; one overtaken by a newer one isn't computed (SPEC §6.2)
         controller.schedule = { compute, deliver ->
             val request = requests.incrementAndGet()
@@ -437,6 +450,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     /** Reads the user's words and pairs once the phone is unlocked (their files are in credential-encrypted storage), through the app (the Learned words page may have read them already); the keyboard learns from then on (SPEC §11). Each part where its file could be read: one that can't be leaves that part off, and nothing is saved over it (review). */
     private fun readUserWords() {
+        // Their file read off the main thread (review)
+        app.appScope.launch(Dispatchers.IO) {
+            val recents = app.emojiRecents.all
+            withContext(Dispatchers.Main) { controller.emojiRecents = recents }
+        }
         // Both parts, or the one still missing: the pairs read later (by the Learned words page) reach the keyboard too (review)
         if (controller.userWords != null && controller.userPairs != null) return
         app.readLearned { (words, pairs) ->

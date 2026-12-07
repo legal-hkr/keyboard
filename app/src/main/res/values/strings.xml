@@ -12,6 +12,7 @@
     <string name="label_apache_license">Apache License 2.0</string>
     <string name="label_cc_by_4_license">Creative Commons Attribution 4.0 International (CC BY 4.0)</string>
     <string name="label_cc_by_3_license">Creative Commons Attribution 3.0 Unported (CC BY 3.0)</string>
+    <string name="label_unicode_license">Unicode License v3</string>
     <string name="label_bsd_license">BSD 3-Clause License</string>
     <string name="title_licenses_components">Components</string>
     <string name="title_licenses_dictionaries">Dictionaries</string>
@@ -68,6 +69,17 @@
     <string name="content_description_key_delete">Delete</string>
     <string name="content_description_key_symbols">Symbols</string>
     <string name="content_description_key_letters">Letters</string>
+    <string name="content_description_key_emoji">Emoji</string>
+    <string name="label_emoji_recent">Recent</string>
+    <string name="label_emoji_smileys">Smileys and emotions</string>
+    <string name="label_emoji_people">People</string>
+    <string name="label_emoji_nature">Animals and nature</string>
+    <string name="label_emoji_food">Food and drink</string>
+    <string name="label_emoji_travel">Travel and places</string>
+    <string name="label_emoji_activities">Activities</string>
+    <string name="label_emoji_objects">Objects</string>
+    <string name="label_emoji_symbols">Symbols</string>
+    <string name="label_emoji_flags">Flags</string>
     <string name="content_description_action_enter">New line</string>
     <string name="content_description_action_go">Go</string>
     <string name="content_description_action_search">Search</string>

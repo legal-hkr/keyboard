@@ -64,7 +64,7 @@ object Casing {
 data class PanelRow(val keys: List<Key>, val stretch: Boolean = false, val height: Float = 1f, val start: Float? = null, val splitAt: Int? = null)
 
 /** Which keys area is shown (SPEC §2.2). */
-enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD, EDITING }
+enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD, EDITING, EMOJI }
 
 /**
  * What the keys area shows right now, everything the builder needs: the layout, the field, Shift, the settings that change keys (SPEC §3.4, §3.6, §3.8).
@@ -83,6 +83,8 @@ data class PanelInput(
     val extras: Map<String, LayoutSpec>,
     /** The letters were opened from a keypad's `ABC`: their `?123` leads back to it (SPEC §5). */
     val fromKeypad: Boolean = false,
+    /** The emoji key in the comma's place on the letters (owner, 7 Dec 2026). */
+    val emojiKey: Boolean = false,
 )
 
 /**
@@ -106,6 +108,7 @@ object Panels {
             PanelKind.SYMBOLS_MORE -> symbolPage(input, input.extras["symbols_more"], next)
             PanelKind.KEYPAD -> keypad(input, next)
             PanelKind.EDITING -> editing(input, next)
+            PanelKind.EMOJI -> emoji(input, next)
         }
     }
 
@@ -197,6 +200,25 @@ object Panels {
         }
     }
 
+    /**
+     * The emoji panel (SPEC §12.1): an empty slot as tall as the letters' rows above their bottom one, where the grid is drawn, then `ABC`, an empty slot for the categories' bar and Delete. The keyboard keeps its height (the letters' rows, with the number row when it's on).
+     */
+    private fun emoji(input: PanelInput, next: () -> Int): List<PanelRow> {
+        // The letters' own rows (their bottom row is the one built here)
+        val above = input.layout.rows.size.coerceAtLeast(1) + if (input.numberRow) NUMBER_ROW_HEIGHT else 0f
+        return listOf(
+            PanelRow(listOf(Key(next(), KeyKind.EMPTY, width = 10f, style = KeyStyle.EMPTY)), stretch = true, height = above),
+            PanelRow(
+                listOf(
+                    Key(next(), KeyKind.LETTERS, label = "ABC", width = 1.5f, style = KeyStyle.FUNCTION, labelSize = LabelSize.WORD),
+                    Key(next(), KeyKind.EMPTY, width = 7f, style = KeyStyle.EMPTY),
+                    Key(next(), KeyKind.DELETE, width = 1.5f, style = KeyStyle.FUNCTION, repeats = true),
+                ),
+                stretch = true,
+            ),
+        )
+    }
+
     /** The editing panel's commands that move the cursor, repeated when held (SPEC §14). */
     val MOVES = setOf("left", "right", "up", "down", "line_start", "line_end", "text_start", "text_end")
 
@@ -246,8 +268,8 @@ object Panels {
         val keys = mutableListOf<Key>()
         keys += Key(next(), home, label = if (home == KeyKind.SYMBOLS) "?123" else "ABC", width = 1.5f, style = KeyStyle.FUNCTION, labelSize = LabelSize.WORD, slides = home == KeyKind.SYMBOLS && !input.fromKeypad)
         var space = 5f
-        // The comma where the language key was: the languages are switched by Android's own button (owner, 7 Dec 2026, as the system cycles them: a tap the one before, again the rest, a long press the list); Emoji takes this place while it's on (Stage 3)
-        keys += Key(next(), KeyKind.CHAR, ",", width = 1f)
+        // The comma where the language key was: the languages are switched by Android's own button (owner, 7 Dec 2026, as the system cycles them: a tap the one before, again the rest, a long press the list); on the letters the emoji key takes this place while it's on (owner, 7 Dec 2026), the symbols keep the comma
+        keys += if (home == KeyKind.SYMBOLS && input.emojiKey) Key(next(), KeyKind.EMOJI, width = 1f, style = KeyStyle.FUNCTION) else Key(next(), KeyKind.CHAR, ",", width = 1f)
         val extra = when {
             field.url -> "/"
             field.email -> "@"

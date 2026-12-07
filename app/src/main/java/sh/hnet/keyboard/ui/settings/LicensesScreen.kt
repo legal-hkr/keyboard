@@ -42,6 +42,9 @@ private enum class License(@param:StringRes val label: Int, @param:RawRes val te
     /** CC BY's attribution (owner, 7 Dec 2026): each data set's notice – source, rights holder, license, the changes made – before the license's text. */
     KWJP100(R.string.label_cc_by_4_license, R.raw.attribution_kwjp100),
     GOOGLE_BOOKS_NGRAM(R.string.label_cc_by_3_license, R.raw.attribution_google_books_ngram),
+
+    /** The emoji's list and categories (owner, 7 Dec 2026): Unicode's notice, the changes, then the license. */
+    UNICODE_EMOJI(R.string.label_unicode_license, R.raw.attribution_unicode_emoji),
 }
 
 /**
@@ -59,6 +62,7 @@ private val COMPONENTS = listOf(
     "JSpecify" to License.APACHE,
     "JetBrains Java Annotations" to License.APACHE,
     "Material Symbols" to License.APACHE,
+    "Unicode Emoji (emoji-test.txt)" to License.UNICODE_EMOJI,
 )
 
 /** The bundled dictionaries (SPEC §16.3): their word lists' source and license (`dictionaries/README.md`). */

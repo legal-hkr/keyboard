@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -86,6 +87,7 @@ import sh.hnet.keyboard.layout.KeyBox
 import sh.hnet.keyboard.layout.KeyKind
 import sh.hnet.keyboard.layout.KeyStyle
 import sh.hnet.keyboard.layout.LabelSize
+import sh.hnet.keyboard.layout.PanelKind
 import sh.hnet.keyboard.layout.Panels
 import sh.hnet.keyboard.layout.PopupCell
 import sh.hnet.keyboard.ui.components.TooltipFilledTonalIconButton
@@ -96,6 +98,8 @@ import sh.hnet.keyboard.ui.components.TooltipFilledTonalIconButton
 @Composable
 fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, interactive: Boolean = true) {
     var width by remember { mutableIntStateOf(0) }
+    // The emoji grid's place, kept while the panel is closed: back from the letters, the grid is where it was (review)
+    val emojiGrid = rememberLazyGridState()
     // Popup cells as wide as their words as drawn (Pause's "Czekanie"; the languages' names later)
     val measurer = rememberTextMeasurer()
     val pause = stringResource(R.string.label_key_pause)
@@ -126,7 +130,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         for (change in event.changes) {
                             val id = change.id.value
-                            if (change.changedToDownIgnoreConsumed() && !controller.trackpad && controller.hit(change.position.x, change.position.y) == null) elsewhere += id
+                            if (change.changedToDownIgnoreConsumed() && !controller.trackpad && controller.hit(change.position.x, change.position.y)?.takeIf { it.key.kind != KeyKind.EMPTY || controller.panel != PanelKind.EMOJI } == null) elsewhere += id
                             if (id in elsewhere) {
                                 if (change.changedToUpIgnoreConsumed()) elsewhere -= id
                                 continue
@@ -180,6 +184,11 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
                     measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), (bottom - top).coerceAtLeast(0))).place(left, top)
                 }
             }
+        }
+        // The emoji panel's grid and categories over its empty slots (SPEC §12.1): touches there are theirs, the slots being no keys
+        if (controller.panel == PanelKind.EMOJI) {
+            val slots = geometry.keys.filter { it.key.kind == KeyKind.EMPTY }
+            if (slots.size == 2) EmojiPanel(controller, slots[0].visual, slots[1].visual, emojiGrid)
         }
         controller.sideColumn?.let { SideButtons(controller, it, Modifier.dimmed(dim)) }
         Overlays(controller, measures, geometry.width)
@@ -298,6 +307,7 @@ private fun KeyContent(key: Key, look: KeyLook, color: Color) {
             color,
         )
         KeyKind.DELETE -> KeyIcon(R.drawable.ic_backspace, color)
+        KeyKind.EMOJI -> KeyIcon(R.drawable.ic_mood, color)
         KeyKind.ACTION -> KeyIcon(actionIcon(look.action), color)
         KeyKind.SPACE -> SpaceLabel(look, color)
         KeyKind.EMPTY -> Unit
@@ -509,6 +519,7 @@ private fun Modifier.keyDescription(key: Key, look: KeyLook): Modifier {
         KeyKind.DELETE -> stringResource(R.string.content_description_key_delete)
         KeyKind.SYMBOLS, KeyKind.SYMBOLS_MORE -> stringResource(R.string.content_description_key_symbols)
         KeyKind.LETTERS -> stringResource(R.string.content_description_key_letters)
+        KeyKind.EMOJI -> stringResource(R.string.content_description_key_emoji)
         KeyKind.ACTION -> stringResource(
             when (look.action) {
                 Action.ENTER -> R.string.content_description_action_enter

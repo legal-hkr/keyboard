@@ -48,6 +48,8 @@ data class KeyboardSettings(
     val learn: Boolean = true,
     /** Each app opens in the language last chosen there through Android's switch (SPEC §3.11, owner: on; switched off, the remembered languages are forgotten). */
     val rememberPerApp: Boolean = true,
+    /** The emoji key in the comma's place on the letters (owner, 7 Dec 2026: on; its switch is on Emoji's page, 3a-2). */
+    val emojiKey: Boolean = true,
     /** The long press's first choice drawn in each key's corner (SPEC §3.4); off, the top row still shows its digits while the number row is off. Off by default, as the number row (owner, 6 Dec 2026). */
     val hints: Boolean = false,
     val keyPreview: Boolean = true,

@@ -11,6 +11,7 @@ import kotlin.math.abs
 import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Side
 import sh.hnet.keyboard.dictionary.BinaryDictionary
+import sh.hnet.keyboard.emoji.EmojiSet
 import sh.hnet.keyboard.input.Action
 import sh.hnet.keyboard.input.CursorSteps
 import sh.hnet.keyboard.input.Field
@@ -188,6 +189,15 @@ class KeyboardController(
 
     /** Called when the user changes one-handed mode, to keep it. */
     var onOneHanded: (OneHanded) -> Unit = {}
+
+    /** The emoji the phone's font draws, by category (SPEC §12.1); null until the service has read and checked them. */
+    var emoji: EmojiSet? by mutableStateOf(null)
+
+    /** The emoji typed last, most recent first (SPEC §12.1); the service keeps them. */
+    var emojiRecents: List<String> by mutableStateOf(emptyList())
+
+    /** An emoji typed from the panel where the keyboard may remember it (not in a password or no-learning field, nor before the first unlock). */
+    var onEmoji: (String) -> Unit = {}
 
     /** When the touch machine next needs [tick]. */
     var deadline: Long? by mutableStateOf(null)
@@ -702,14 +712,17 @@ class KeyboardController(
 
     private fun type(box: KeyBox, text: String) {
         // A letter takes its case from Shift now, not from when it was pressed (rolling "th" at a sentence's start gives "Th")
-        val typed = if (box.key.cased) Casing.apply(text, shift.upper, keyboard.locale) else text
+        typeText(if (box.key.cased) Casing.apply(text, shift.upper, keyboard.locale) else text)
+    }
+
+    private fun typeText(typed: String, word: Boolean = true) {
         undo = null
         toolsShown = false
         removing = null
         clearPredictions()
         val picked = autoSpace
         autoSpace = false
-        if (composes(typed)) {
+        if (word && composes(typed)) {
             composing += typed
             target.compose(composing)
             advance(typed.length)
@@ -756,8 +769,21 @@ class KeyboardController(
                 }
             }
             KeyKind.EDIT -> edit(box.key.text)
+            KeyKind.EMOJI -> showPanel(PanelKind.EMOJI)
             else -> Unit
         }
+    }
+
+    /** A finger down on an emoji of the panel: the keys' vibration. */
+    fun emojiDown() = feedback.keyDown()
+
+    /** An emoji tapped in the panel (SPEC §12.1): typed as a character is (it ends a word being typed, corrected as punctuation would), the panel stays; remembered among the recent ones where the field allows. */
+    fun typeEmoji(emoji: String) {
+        feedback.keyUp(KeyKind.CHAR)
+        // Never a word's part, whatever Unicode calls its characters (review: ℹ️ is a letter and a mark)
+        typeText(emoji, word = false)
+        // Remembered as words are learned: not with Learn new words off (review)
+        if (field.privacy == Privacy.NONE && !locked && settings.learn) onEmoji(emoji)
     }
 
     private fun choose(box: KeyBox, cell: PopupCell) {
@@ -1458,6 +1484,7 @@ class KeyboardController(
                 locale = keyboard.locale,
                 extras = store.extras,
                 fromKeypad = fromKeypad,
+                emojiKey = settings.emojiKey,
             ),
         ).let { rows ->
             // The editing panel's actions stay under the thumb: mirrored for the left hand (SPEC §14)
