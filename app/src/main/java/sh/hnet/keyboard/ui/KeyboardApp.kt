@@ -53,6 +53,7 @@ import sh.hnet.keyboard.ui.settings.AboutScreen
 import sh.hnet.keyboard.ui.settings.AppLicenseScreen
 import sh.hnet.keyboard.ui.settings.AppearanceScreen
 import sh.hnet.keyboard.ui.settings.BackupScreen
+import sh.hnet.keyboard.ui.settings.ClipboardScreen
 import sh.hnet.keyboard.ui.settings.FeelScreen
 import sh.hnet.keyboard.ui.settings.KeyboardLanguageScreen
 import sh.hnet.keyboard.ui.settings.LanguageScreen
@@ -150,6 +151,7 @@ fun KeyboardApp() {
                             onOpenLearnedWords = { open(Screen.SettingsLearnedWords) },
                             onOpenLook = { open(Screen.SettingsLook) },
                             onOpenFeel = { open(Screen.SettingsFeel) },
+                            onOpenClipboard = { open(Screen.SettingsClipboard) },
                             onOpenLanguage = { open(Screen.SettingsLanguage) },
                             onOpenBackup = { open(Screen.SettingsBackup) },
                             onOpenReset = { open(Screen.SettingsReset) },
@@ -171,6 +173,7 @@ fun KeyboardApp() {
                     entry<Screen.SettingsLearnedWords> { LearnedWordsScreen(onBack = back) }
                     entry<Screen.SettingsLook> { AppearanceScreen(onBack = back) }
                     entry<Screen.SettingsFeel> { FeelScreen(onBack = back) }
+                    entry<Screen.SettingsClipboard> { ClipboardScreen(onBack = back) }
                     entry<Screen.SettingsLanguage> { LanguageScreen(onBack = back) }
                     entry<Screen.SettingsBackup> { BackupScreen(onBack = back) }
                     entry<Screen.SettingsReset> { ResetScreen(onBack = back) }

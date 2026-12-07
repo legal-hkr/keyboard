@@ -736,6 +736,8 @@ class KeyboardController(
     }
 
     private fun typeText(typed: String, word: Boolean = true) {
+        // A letter typed: the fresh copy isn't offered again (owner, 7 Dec 2026)
+        freshCopy = null
         undo = null
         toolsShown = false
         removing = null
@@ -854,6 +856,39 @@ class KeyboardController(
 
     /** The skin tones' popup while an emoji is held (SPEC §12.2): drawn with the key popups and fading the keys as they do. */
     var emojiTones: EmojiTones? by mutableStateOf(null)
+
+    /** A text copied in the last minute (SPEC §7.3), offered in the strip in place of the predictions until a letter is typed (owner, 7 Dec 2026), it's pasted, or its minute is over; sensitive ones masked. */
+    var freshCopy: FreshCopy? by mutableStateOf(null)
+        private set
+
+    /** A copy just made (the service's clipboard listener), whatever the history keeps. */
+    fun copied(text: String, sensitive: Boolean) {
+        freshCopy = FreshCopy(text, sensitive, wallClock())
+    }
+
+    /** A letter typed on a physical keyboard: the fresh copy isn't offered again, as for the keys' letters (review). */
+    fun dismissFreshCopy() {
+        freshCopy = null
+    }
+
+    /** The fresh copy's chip tapped: pasted, offered no more. */
+    fun pasteFreshCopy() {
+        val copy = freshCopy ?: return
+        freshCopy = null
+        pasteClip(copy.text)
+    }
+
+    /** Its minute over (the strip's timer). */
+    fun expireFreshCopy() {
+        val copy = freshCopy ?: return
+        if (wallClock() - copy.time >= FRESH_COPY_MS) freshCopy = null
+    }
+
+    /** Whether a voice input method is on the phone to hand over to (SPEC §15; the service's, at each field). */
+    var voiceInput by mutableStateOf(false)
+
+    /** The Voice input tool: the service switches to that input method, Android coming back to this one when it's done. */
+    var onVoiceInput: () -> Unit = {}
 
     /** The clipboard history once it could be read (SPEC §13; the service's, after the unlock); null before. */
     var clipHistory: ClipHistory? = null
@@ -1878,3 +1913,9 @@ class KeyboardController(
 
 /** The skin tones' popup (SPEC §12.2): the choices, its place in the keys area, the one under the finger (-1: none, a cancel). */
 data class EmojiTones(val choices: List<String>, val area: Box, val selected: Int)
+
+/** A text copied at [time] (the wall clock: the touches' uptime stops in deep sleep, so a copy stayed for hours; review), offered for a minute (SPEC §7.3). */
+data class FreshCopy(val text: String, val sensitive: Boolean, val time: Long)
+
+/** SPEC §7.3: a copy is fresh for 60 s. */
+const val FRESH_COPY_MS = 60_000L

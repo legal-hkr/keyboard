@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -28,11 +31,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,10 +50,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.text.htmlEncode
+import kotlinx.coroutines.delay
 import sh.hnet.keyboard.R
+import sh.hnet.keyboard.ime.FRESH_COPY_MS
+import sh.hnet.keyboard.ime.FreshCopy
 import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.ime.Removal
 import sh.hnet.keyboard.suggest.Suggestion
+import sh.hnet.keyboard.ui.components.TooltipIconButton
 import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
 
 /**
@@ -71,10 +80,7 @@ fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: State<Float
         RemoveQuestion(removal, height, dim, onCancel = controller::cancelRemove, onRemove = controller::confirmRemove)
         return
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val toolsButton = @Composable {
         TooltipIconToggleButton(
             R.drawable.ic_grid_view,
             stringResource(R.string.tooltip_tools),
@@ -82,6 +88,21 @@ fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: State<Float
             onCheckedChange = { controller.toolsShown = true },
             colors = IconButtonDefaults.iconToggleButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
         )
+    }
+    // A text copied in the last minute, in place of the predictions until a letter is typed (SPEC §7.3, owner 7 Dec 2026), not over a correction's undo offer (review); centered where the middle suggestion is, between the buttons (owner, 7 Dec 2026)
+    controller.freshCopy?.takeIf { suggestions.middle == null && undo == null }?.let { fresh ->
+        Row(Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim), verticalAlignment = Alignment.CenterVertically) {
+            toolsButton()
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { FreshCopyChip(controller, fresh) }
+            if (controller.voiceInput) VoiceButton(controller)
+        }
+        return
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        toolsButton()
         Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
             slots.forEachIndexed { index, slot ->
                 if (index > 0) {
@@ -94,8 +115,25 @@ fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: State<Float
                 Slot(slot, undo = index == 0 && undo != null && slot?.word == undo.original, onPick = controller::pick, onHold = controller::askRemove, modifier = Modifier.weight(1f).height(SLOT_HEIGHT))
             }
         }
+        // Voice input at the strip's end, as in the tools (owner, 7 Dec 2026)
+        if (controller.voiceInput) VoiceButton(controller)
     }
 }
+
+/** The Voice input tool (SPEC §15) at a strip's end: on the keys' color, as the fresh copy's chip (owner, 7 Dec 2026). */
+@Composable
+internal fun VoiceButton(controller: KeyboardController) {
+    TooltipIconButton(
+        R.drawable.ic_mic,
+        stringResource(R.string.tooltip_voice_input),
+        onClick = { controller.onVoiceInput() },
+        colors = IconButtonDefaults.iconButtonColors(containerColor = stripSurface(), contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+    )
+}
+
+/** The strip's own surfaces (the correction pill, the fresh copy, Voice input) in the keys' color: white on the light ground, `surfaceBright` on the dark one. */
+@Composable
+internal fun stripSurface(): Color = if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surfaceContainerLowest
 
 /** One of the password manager's offers: its view (drawn by the manager) and whether the manager pins it (kept in sight, not scrolled away). */
 class AutofillChip(val view: View, val pinned: Boolean)
@@ -227,3 +265,36 @@ private val SLOT_GAP = 4.dp
 private val DIVIDER_WIDTH = 1.dp
 private val DIVIDER_HEIGHT = 20.dp
 private val UNDO_ICON = 18.dp
+
+/**
+ * The fresh copy's chip (SPEC §7.3): `content_paste` and the text's first line, at most 200 dp, a sensitive one masked (it pastes as it is); in the keys' color, as the correction pill (owner, 7 Dec 2026: the strip's surfaces stand out from its ground so). A tap pastes it; its minute over, it goes.
+ */
+@Composable
+private fun FreshCopyChip(controller: KeyboardController, copy: FreshCopy) {
+    LaunchedEffect(copy) {
+        delay((FRESH_COPY_MS - (System.currentTimeMillis() - copy.time)).coerceAtLeast(0))
+        controller.expireFreshCopy()
+    }
+    val scheme = MaterialTheme.colorScheme
+    val label = if (copy.sensitive) MASKED else copy.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+    val description = stringResource(R.string.content_description_fresh_copy)
+    // Full round (owner, 7 Dec 2026), as the strip's pill
+    AssistChip(
+        onClick = controller::pasteFreshCopy,
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = FRESH_COPY_WIDTH)) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_content_paste), contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
+        shape = CircleShape,
+        colors = AssistChipDefaults.assistChipColors(
+            containerColor = stripSurface(),
+            labelColor = scheme.onSurface,
+            leadingIconContentColor = scheme.onSurfaceVariant,
+        ),
+        border = null,
+        modifier = Modifier.semantics { contentDescription = description },
+    )
+}
+
+/** A sensitive copy's stand-in (SPEC §7.3: the masked text, not a separator). */
+private const val MASKED = "••••••••"
+
+private val FRESH_COPY_WIDTH = 200.dp

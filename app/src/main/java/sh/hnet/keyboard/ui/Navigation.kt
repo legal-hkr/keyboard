@@ -13,6 +13,7 @@ sealed interface Screen : NavKey {
     @Serializable data object SettingsLearnedWords : Screen
     @Serializable data object SettingsLook : Screen
     @Serializable data object SettingsFeel : Screen
+    @Serializable data object SettingsClipboard : Screen
     @Serializable data object SettingsLanguage : Screen
     @Serializable data object SettingsBackup : Screen
     @Serializable data object SettingsReset : Screen

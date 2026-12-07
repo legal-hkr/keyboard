@@ -6,6 +6,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import sh.hnet.keyboard.clipboard.Clip
+import sh.hnet.keyboard.clipboard.ClipHistory
 import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.learn.UserPair
 import sh.hnet.keyboard.learn.UserPairs
@@ -24,6 +26,8 @@ data class DataBackupFile(
     val createdAt: String,
     val learnedWords: List<BackupWord> = emptyList(),
     val learnedPairs: List<BackupPair> = emptyList(),
+    /** The clipboard's pinned items (owner, 7 Dec 2026: kept by the user, so theirs; the recent ones stay on the phone). */
+    val pinnedClips: List<BackupClip> = emptyList(),
 ) {
     companion object {
         const val FORMAT = "sh.hnet.keyboard.data"
@@ -35,6 +39,10 @@ data class DataBackupFile(
 @Serializable
 data class BackupWord(val word: String, val language: String, val uses: Int = 2, val lastUsed: Long = 0, val manual: Boolean = false)
 
+/** A pinned clipboard item: its text, when it was copied (epoch milliseconds). */
+@Serializable
+data class BackupClip(val text: String, val time: Long = 0)
+
 /** A pair: the two words as written, their language, how often, when last. */
 @Serializable
 data class BackupPair(val first: String, val second: String, val language: String, val count: Int = 2, val lastUsed: Long = 0)
@@ -42,12 +50,13 @@ data class BackupPair(val first: String, val second: String, val language: Strin
 object DataBackup {
     fun encode(file: DataBackupFile): String = Backup.json.encodeToString(DataBackupFile.serializer(), file)
 
-    fun of(words: List<UserWord>, pairs: List<UserPair>, appVersion: String, appVersionCode: Long, createdAt: String) = DataBackupFile(
+    fun of(words: List<UserWord>, pairs: List<UserPair>, appVersion: String, appVersionCode: Long, createdAt: String, clips: List<Clip> = emptyList()) = DataBackupFile(
         appVersion = appVersion,
         appVersionCode = appVersionCode,
         createdAt = createdAt,
         learnedWords = words.filter { it.learned }.map { BackupWord(it.word, it.language, it.uses, it.lastUsed, it.manual) },
         learnedPairs = pairs.filter { it.count >= UserPairs.USES_TO_PREDICT }.map { BackupPair(it.first, it.second, it.language, it.count, it.lastUsed) },
+        pinnedClips = clips.filter { it.pinned }.map { BackupClip(it.text, it.time) },
     )
 
     /** One word, as the keyboard learns them: not empty, no whitespace (a line break would be typed with it; review), no longer than a dictionary's words. */
@@ -57,7 +66,7 @@ object DataBackup {
     internal fun decode(root: JsonObject): DataBackupFile {
         fun <T> entries(key: String, read: (JsonElement) -> T?): List<T> =
             ((root[key]?.takeIf { it != JsonNull }) as? JsonArray).orEmpty().mapNotNull { entry -> runCatching { read(entry) }.getOrNull() }
-        val head = JsonObject(root - setOf("learnedWords", "learnedPairs"))
+        val head = JsonObject(root - setOf("learnedWords", "learnedPairs", "pinnedClips"))
         val file = try {
             Backup.json.decodeFromJsonElement(DataBackupFile.serializer(), head)
         } catch (e: IllegalArgumentException) {
@@ -67,6 +76,7 @@ object DataBackup {
         return file.copy(
             learnedWords = entries("learnedWords") { Backup.json.decodeFromJsonElement(BackupWord.serializer(), it) }.filter { word(it.word) && it.language.isNotBlank() && it.uses > 0 }.map { it.copy(uses = it.uses.coerceAtMost(UserPairs.MAX_COUNT)) },
             learnedPairs = entries("learnedPairs") { Backup.json.decodeFromJsonElement(BackupPair.serializer(), it) }.filter { word(it.first) && word(it.second) && it.language.isNotBlank() && it.count > 0 }.map { it.copy(count = it.count.coerceAtMost(UserPairs.MAX_COUNT)) },
+            pinnedClips = entries("pinnedClips") { Backup.json.decodeFromJsonElement(BackupClip.serializer(), it) }.filter { it.text.isNotEmpty() && it.text.length <= ClipHistory.MAX_LENGTH },
         )
     }
 

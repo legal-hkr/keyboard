@@ -377,13 +377,14 @@ fun SettingsSwitchRow(
 
 /** One choice of a single-choice group (put the group in a selectableGroup); the chosen one keeps the component's selected colors. */
 @Composable
-fun SettingsRadioRow(shapes: ListItemShapes, title: String, selected: Boolean, onSelect: () -> Unit, supporting: String? = null) {
+fun SettingsRadioRow(shapes: ListItemShapes, title: String, selected: Boolean, onSelect: () -> Unit, supporting: String? = null, enabled: Boolean = true) {
     SegmentedListItem(
         selected = selected,
         onClick = onSelect,
+        enabled = enabled,
         shapes = shapes,
         colors = settingsRowColors(),
-        leadingContent = { RadioButton(selected = selected, onClick = null) },
+        leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
         supportingContent = supporting?.let { { Text(it) } },
     ) {
         Text(title)

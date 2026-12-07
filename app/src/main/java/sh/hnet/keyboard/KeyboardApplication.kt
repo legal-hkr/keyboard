@@ -133,12 +133,23 @@ class KeyboardApplication : Application() {
     }
 
     /** Saves the history where it changed since the last save, once it was read (the store thread). */
-    fun saveClips() {
-        if (!clipsRead || clipHistory.changes == savedClips) return
+    fun saveClips(done: ((Boolean) -> Unit)? = null) {
+        if (!clipsRead) {
+            done?.invoke(false)
+            return
+        }
+        if (clipHistory.changes == savedClips) {
+            done?.invoke(true)
+            return
+        }
         val changes = clipHistory.changes
         val clips = clipHistory.all()
         storeThread.execute {
-            if (clipStore.write(clips)) mainThread.post { if (savedClips < changes) savedClips = changes }
+            val written = clipStore.write(clips)
+            mainThread.post {
+                if (written && savedClips < changes) savedClips = changes
+                done?.invoke(written)
+            }
         }
     }
 

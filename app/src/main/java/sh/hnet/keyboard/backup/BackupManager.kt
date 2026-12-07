@@ -19,6 +19,7 @@ import kotlin.coroutines.resume
 import sh.hnet.keyboard.BuildConfig
 import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.Preferences
+import sh.hnet.keyboard.clipboard.Clip
 
 /**
  * Backup and restore (SPEC §16.2), as Calculator's, Music's, Clock's and News's: writes a file the user picked and reads one back; a settings backup's restore replaces everything in it, a data backup's adds its words to the learned ones. Nothing is logged.
@@ -61,8 +62,10 @@ class BackupManager(context: Context) {
         val learned = app as KeyboardApplication
         val words = learned.userWords.all()
         val pairs = learned.userPairs.all()
+        // The pinned clips where the history could be read (owner, 7 Dec 2026)
+        val clips = if (clipsRead()) learned.clipHistory.all() else emptyList()
         return save(uri, LAST_DATA_BACKUP, _lastDataBackup) {
-            DataBackup.encode(DataBackup.of(words, pairs, BuildConfig.VERSION_NAME.removePrefix("v"), BuildConfig.VERSION_CODE.toLong(), Instant.now().toString()))
+            DataBackup.encode(DataBackup.of(words, pairs, BuildConfig.VERSION_NAME.removePrefix("v"), BuildConfig.VERSION_CODE.toLong(), Instant.now().toString(), clips))
         }
     }
 
@@ -70,6 +73,11 @@ class BackupManager(context: Context) {
 
     /** Both the learned words and the pairs could be read: a data backup can be made or restored (the page asks before the picker; review). */
     suspend fun dataReadable(): Boolean = learnedRead().let { it.first && it.second }
+
+    /** The clipboard history read (as the learned words, once for the process): whether it is there. */
+    private suspend fun clipsRead(): Boolean = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { done -> (app as KeyboardApplication).readClips { done.resume(it) } }
+    }
 
     /** The learned words and pairs read (the app reads them once for the process): whether each part is there. */
     private suspend fun learnedRead(): Pair<Boolean, Boolean> = withContext(Dispatchers.Main) {
@@ -93,7 +101,12 @@ class BackupManager(context: Context) {
             learned.userPairs.replace(DataBackup.mergePairs(learned.userPairs.all(), pairs))
             suspendCancellableCoroutine { done -> learned.saveLearned { done.resume(it) } }
         }
-        return if (saved) DataRestored.DONE else DataRestored.NOT_SAVED
+        // The pinned clips, where the history can be read here; not read or not written, the restore says it wasn't saved whole (review)
+        val clipsSaved = backup.pinnedClips.isEmpty() || (clipsRead() && withContext(Dispatchers.Main) {
+            learned.clipHistory.mergePinned(backup.pinnedClips.map { Clip(it.text, it.time, pinned = true) })
+            suspendCancellableCoroutine { done -> learned.saveClips { done.resume(it) } }
+        })
+        return if (saved && clipsSaved) DataRestored.DONE else DataRestored.NOT_SAVED
     }
 
     private suspend fun save(uri: Uri, stamp: String, last: MutableStateFlow<Long?>, text: suspend () -> String): Created = withContext(Dispatchers.IO) {

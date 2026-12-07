@@ -64,4 +64,19 @@ class DataBackupTest {
         assertEquals(listOf(UserPair("Mój", "Zolwik", "pl", 2, 30)), pairsOnce)
         assertEquals(pairsOnce, DataBackup.mergePairs(pairsOnce, sample.learnedPairs))
     }
+
+    @Test
+    fun `the pinned clips go there and back, the recent ones stay on the phone, a restore pins them (owner, 7 Dec 2026)`() {
+        val clips = listOf(sh.hnet.keyboard.clipboard.Clip("pinned", 5, pinned = true), sh.hnet.keyboard.clipboard.Clip("recent", 6))
+        val file = DataBackup.of(emptyList(), emptyList(), "0.2.0", 2, "x", clips)
+        assertEquals(listOf(BackupClip("pinned", 5)), file.pinnedClips)
+        val decoded = (Backup.check(DataBackup.encode(file)) as BackupCheck.Data).backup
+        assertEquals(file.pinnedClips, decoded.pinnedClips)
+        val history = sh.hnet.keyboard.clipboard.ClipHistory(listOf(sh.hnet.keyboard.clipboard.Clip("recent", 6)))
+        history.mergePinned(decoded.pinnedClips.map { sh.hnet.keyboard.clipboard.Clip(it.text, it.time, pinned = true) })
+        assertEquals(listOf("recent" to false, "pinned" to true), history.all().map { it.text to it.pinned })
+        val changes = history.changes
+        history.mergePinned(decoded.pinnedClips.map { sh.hnet.keyboard.clipboard.Clip(it.text, it.time, pinned = true) })
+        assertEquals(changes, history.changes)
+    }
 }

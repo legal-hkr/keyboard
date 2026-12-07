@@ -84,6 +84,24 @@ class ClipHistory(initial: List<Clip> = emptyList()) {
         changed()
     }
 
+    /** A data backup's pinned clips added (owner, 7 Dec 2026): a text already here is pinned, a new one added pinned at its time; within the twenty, the ones already pinned first. Restoring the same file twice changes nothing more. */
+    @Synchronized
+    fun mergePinned(pinned: List<Clip>) {
+        val before = changes
+        for (clip in pinned) {
+            if (clip.text.isEmpty() || clip.text.length > MAX_LENGTH) continue
+            if (clips.count { it.pinned } >= MAX_PINNED) break
+            val index = clips.indexOfFirst { it.text == clip.text }
+            if (index >= 0) {
+                if (!clips[index].pinned) clips[index] = clips[index].copy(pinned = true).also { changes++ }
+            } else {
+                clips.add(clip.copy(pinned = true))
+                changes++
+            }
+        }
+        if (changes != before) clips.sortByDescending { it.time }
+    }
+
     /** Everything (Settings' Clear history, the history turned off). */
     @Synchronized
     fun clear() {

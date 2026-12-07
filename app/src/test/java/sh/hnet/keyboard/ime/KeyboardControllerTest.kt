@@ -1806,4 +1806,28 @@ class KeyboardControllerTest {
         controller.toggleClipboard()
         assertEquals(listOf("first"), controller.clips.map { it.text })
     }
+
+    @Test
+    fun `a fresh copy is offered until a letter, a paste or its minute (SPEC 7-3, owner 7 Dec 2026)`() {
+        var wall = 1_000_000L
+        controller.wallClock = { wall }
+        start(InputType.TYPE_CLASS_TEXT)
+        controller.copied("hello", sensitive = false)
+        assertEquals("hello", controller.freshCopy?.text)
+        // Another field: still offered (a copy in one app, a paste in another)
+        start(InputType.TYPE_CLASS_TEXT)
+        controller.pasteFreshCopy()
+        assertTrue(field.text.endsWith("hello"))
+        assertEquals(null, controller.freshCopy)
+        controller.copied("again", sensitive = true)
+        type("a")
+        assertEquals(null, controller.freshCopy)
+        controller.copied("late", sensitive = false)
+        wall += FRESH_COPY_MS - 1
+        controller.expireFreshCopy()
+        assertEquals("late", controller.freshCopy?.text)
+        wall += 1
+        controller.expireFreshCopy()
+        assertEquals(null, controller.freshCopy)
+    }
 }

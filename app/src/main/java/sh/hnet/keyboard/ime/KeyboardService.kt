@@ -193,6 +193,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // Android hears of a switch from the first list on: the phone's language may not be on it (review)
         controller.onKeyboard = { keyboard -> subtypeOf(keyboard.tag)?.let { switchInputMethod(methodId, it) } }
         controller.onClipsChanged = { app.saveClips() }
+        controller.onVoiceInput = { voiceMethod()?.let { (id, subtype) -> switchInputMethod(id, subtype) } }
         controller.onClipboardOn = { app.appScope.launch(Dispatchers.Main) { preferences.updateSettings { it.copy(clipboardHistory = true) } } }
         // Every copy reaches the history, the keyboard shown or not (Android lets the current input method read the clipboard)
         clipboard.addPrimaryClipChangedListener(clipListener)
@@ -341,6 +342,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             lastApp = app
             if (controller.settings.rememberPerApp) app?.let { appLanguages[it] }?.let(controller::chooseLanguage)
         }
+        // A voice input method to hand over to (SPEC §15): its tool shows only then
+        controller.voiceInput = voiceMethod() != null
         // A restart (a rotation) on Android's Emoji keeps it: the panel stays (review)
         if (!(restarting && controller.androidOnEmoji)) tellAndroid()
         controller.start(Field.of(info.inputType, info.imeOptions), info.initialSelStart, info.initialSelEnd, restarting)
@@ -480,6 +483,14 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         controller.selectLanguage(tag, chosenByUser = !forced)
     }
 
+    /** An enabled input method with a voice subtype, not this one (SPEC §15): its id and that subtype. */
+    private fun voiceMethod(): Pair<String, InputMethodSubtype>? {
+        val manager = getSystemService(InputMethodManager::class.java) ?: return null
+        return manager.enabledInputMethodList.asSequence().filter { it.id != methodId }.firstNotNullOfOrNull { method ->
+            manager.getEnabledInputMethodSubtypeList(method, true).firstOrNull { it.mode == VOICE_MODE }?.let { method.id to it }
+        }
+    }
+
     private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { keepClip() }
 
@@ -487,12 +498,15 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
      * A copy kept in the history (SPEC §13.2): its text (not an image; owner, 7 Dec 2026), not where it's marked sensitive (a password manager's), nor copied while the keyboard types in a password or a field that asks for no learning (owner: incognito too), nor with the history off or before it could be read.
      */
     private fun keepClip() {
-        val settings = controller.settings
-        if (!settings.clipboardHistory || !app.clipsRead) return
-        if (currentInputStarted && controller.field.privacy != Privacy.NONE) return
         val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return
-        if (clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true) return
         val text = clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val sensitive = clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+        // Copied while the keyboard types in a password or no-learning field: as private as a sensitive one (owner: nothing taken from incognito)
+        val private = currentInputStarted && controller.field.privacy != Privacy.NONE
+        // Offered fresh in the strip whatever the history keeps, a sensitive or private one masked (SPEC §7.3; review)
+        controller.copied(text, sensitive || private)
+        val settings = controller.settings
+        if (sensitive || private || !settings.clipboardHistory || !app.clipsRead) return
         val now = System.currentTimeMillis()
         app.clipHistory.expire(now, settings.clipboardKeep)
         app.clipHistory.add(text, now)
@@ -634,7 +648,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // Android's answer now: [physical] isn't followed while the window is hidden (review)
         if (keysWanted.value && isInputViewShown && keysShown.value && typedOnPhysical(event) && !super.onEvaluateInputViewShown()) wantKeys(false)
         // As a letter on the keys: the strip goes back from the tools to what the field shows (review)
-        if (typedOnPhysical(event)) controller.toolsShown = false
+        if (typedOnPhysical(event)) {
+            controller.toolsShown = false
+            controller.dismissFreshCopy()
+        }
         return super.onKeyDown(keyCode, event)
     }
 
@@ -698,6 +715,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     }
 
     private companion object {
+        /** An input method subtype's mode for voice input (Android's own name for it). */
+        const val VOICE_MODE = "voice"
+
         const val TAG = "Keyboard"
 
         /** At most this many offers (SPEC §6.8). */

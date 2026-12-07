@@ -102,6 +102,8 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
                 onKeys = onKeys,
                 onEditing = controller::toggleEditing,
                 onClipboard = controller::toggleClipboard,
+                voice = controller.voiceInput,
+                onVoice = { controller.onVoiceInput() },
                 onOneHanded = controller::toggleOneHanded,
                 onOpenSettings = onOpenSettings,
             )
@@ -155,10 +157,10 @@ fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean, sho
 }
 
 /**
- * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
+ * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, Settings then Voice input (where there is one; owner, 7 Dec 2026) last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boolean, clipboard: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onClipboard: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boolean, clipboard: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onClipboard: () -> Unit, voice: Boolean, onVoice: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toggleColors = IconButtonDefaults.iconToggleButtonColors(
         contentColor = scheme.onSurfaceVariant,
@@ -223,6 +225,10 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
                 onOpenSettings,
                 colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.onSurfaceVariant),
             )
+        }
+        // Only where a voice input method is on the phone (SPEC §15): it takes over, Android brings this keyboard back; the last, on the strip's surface color (owner, 7 Dec 2026)
+        if (voice) {
+            TooltipIconButton(R.drawable.ic_mic, stringResource(R.string.tooltip_voice_input), onClick = onVoice, colors = IconButtonDefaults.iconButtonColors(containerColor = stripSurface(), contentColor = scheme.onSurfaceVariant))
         }
     }
 }
