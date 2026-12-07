@@ -1,0 +1,11 @@
+v0.2.0
+
+New:
+- Emoji: a panel with categories, recent emoji, skin tones and search, on a key in place of the comma and in Android’s language switch
+- Clipboard history with pinned items, and text you just copied offered in the strip
+- Voice input through a voice keyboard on the phone
+- Pinned clipboard items in the data backup
+
+Changes:
+- Three keyboard heights with key labels scaled to match, and taller keys in landscape
+- Smoother animations in the strip and tools

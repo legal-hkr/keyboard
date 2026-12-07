@@ -1,0 +1,11 @@
+v0.2.0
+
+Nowości:
+- Emoji: panel z kategoriami, ostatnio użytymi, odcieniami skóry i wyszukiwaniem, na klawiszu zamiast przecinka i w przełączniku języków Androida
+- Historia schowka z przypiętymi elementami oraz świeżo skopiowany tekst na pasku
+- Pisanie głosem przez klawiaturę głosową w telefonie
+- Przypięte elementy schowka w kopii danych
+
+Zmiany:
+- Trzy wysokości klawiatury z dopasowanymi etykietami klawiszy, wyższe klawisze w orientacji poziomej
+- Płynniejsze animacje paska i narzędzi

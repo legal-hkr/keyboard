@@ -1,8 +1,8 @@
 # <img src="metadata/en-US/icon.png" width="42"/> Keyboard
 
-A private on-screen keyboard for Android: Polish, English (US) and German layouts, suggestions and autocorrect from dictionaries on the phone, missing Polish letters added, the word before taken into account, next-word suggestions from the first day, learned words, dictionaries from files, a space bar trackpad, an editing panel, one-handed mode, password manager suggestions in the strip, backup, and no Internet access.
+A private on-screen keyboard for Android: Polish, English (US) and German layouts, suggestions and autocorrect from dictionaries on the phone, missing Polish letters added, context-aware suggestions, next-word suggestions from day one, learned words, dictionaries from files, emoji with search, clipboard history, voice input through a voice keyboard, a space bar trackpad, an editing panel, one-handed mode, password manager suggestions in the strip, backup, and no Internet access.
 
-**Current version**: v0.1.0
+**Current version**: v0.2.0
 
 Source code and releases: [git.hnet.sh/hkr/keyboard](https://git.hnet.sh/hkr/keyboard)
 
@@ -10,7 +10,7 @@ Bug reports and feature requests: [github.com/legal-hkr/keyboard](https://github
 
 ## Overview
 
-The keyboard keeps everything on the phone. Its dictionaries are bundled with the app, the words it learns stay in the phone’s protected storage, and it has no access to the Internet, so nothing you type ever leaves the phone. In password fields, incognito tabs and other fields that ask for it, it learns nothing and says so on the space bar. No account, no ads, no analytics.
+The keyboard keeps everything on the phone. Its dictionaries are bundled with the app, the words it learns and the clipboard history stay in the phone’s protected storage, and it has no access to the Internet, so nothing you type ever leaves the phone. In password fields, incognito tabs and other fields that ask for it, it learns nothing and shows this on the space bar. No account, no ads, no analytics.
 
 ## Screenshots
 
@@ -29,17 +29,25 @@ The keyboard keeps everything on the phone. Its dictionaries are bundled with th
 
 - **Suggestions**: Three suggestions as you type, with the correction marked; autocorrect only when the keyboard is confident, undone with Delete and not repeated
 - **Polish letters**: Missing ones added when only one word fits (“zolw” becomes “żółw”), with capitals where the word needs them (“warszawa” becomes “Warszawa”)
-- **Context**: The word before ranks the suggestions and decides between words such as “lets” and “let's”, also once the next word settles it (“lets go” becomes “let's go”); next-word suggestions from the dictionaries’ word pairs from the first day, your own pairs first
+- **Context**: The previous word ranks the suggestions and decides between words such as “lets” and “let’s”, even after the next word settles it (“lets go” becomes “let’s go”); next-word suggestions from the dictionaries’ word pairs from day one, with your own pairs first
 - **Learning**: A word you type twice is learned, or right away when you undo its correction; the word pairs you type become next-word suggestions
 - **Learned words**: Search, add, edit and remove them, or forget them all
+
+### Emoji and the clipboard
+
+- **Emoji**: A panel with categories and recent emoji, scrolling sideways; one skin tone for all, chosen by holding an emoji; search in the languages of your list (“heart”, “serce”)
+- **Emoji key**: In place of the comma, and Emoji in Android’s language switch; both can be turned off
+- **Clipboard history**: What you copy, newest first, pinned items kept until you delete them, the rest for a time you choose; sensitive copies and copies from password and incognito fields are never kept
+- **Copied text**: Offered in the strip for a minute after you copy it, to paste with a tap
+- **Voice input**: Hands over to a voice keyboard on the phone, if one is installed; not in password or incognito fields
 
 ### Typing
 
 - **Keys**: Key preview, long-press characters, digits on the top row, a number row, automatic capitals and a period after a double space
-- **Symbols and keypads**: Two pages of symbols, and keypads for numbers, phone numbers, dates and PINs, as each field asks
-- **Trackpad**: Hold or slide the space bar to move the cursor; a second finger selects
-- **Editing panel**: Select, select all, copy, cut, paste, and move the cursor, also to a line’s or the text’s start and end
-- **Sizes**: Three heights, one-handed mode on either side, a split keyboard on large screens
+- **Symbols and keypads**: Two pages of symbols, and keypads for numbers, phone numbers, dates and PINs, depending on the field
+- **Trackpad**: Hold or slide the space bar to move the cursor; a second finger selects text
+- **Editing panel**: Select, select all, copy, cut, paste, and move the cursor, including to the start and end of a line or of the text
+- **Sizes**: Three heights, with key labels scaled to match, one-handed mode on either side, a split keyboard on large screens
 - **Password managers**: Their suggestions in the strip while the field is empty
 - **Physical keyboards**: Only the strip is shown; Alt+K brings the keys back
 
@@ -48,7 +56,8 @@ The keyboard keeps everything on the phone. Its dictionaries are bundled with th
 - **Typing**: Autocorrect, automatic capitals, double space, suggestions, next-word suggestions, learning new words, key preview, number row, long-press characters and the long-press delay
 - **Appearance**: Height, one-handed side and the split keyboard, with a live preview
 - **Vibration and sound**: Off, system, light or strong vibration, and the key sound
-- **Backup**: The settings, and separately the learned words, saved to files you choose and restored from them; settings can also be restored on the first run
+- **Clipboard**: Turning the history on or off, how long items are kept, and clearing it
+- **Backup**: The settings, and separately the learned words and pinned clipboard items, saved to files you choose and restored from them; settings can also be restored on the first run
 - **Language**: English or Polish, independent of the system language
 
 ## Permissions
@@ -84,7 +93,7 @@ Development happens on [git.hnet.sh](https://git.hnet.sh/hkr/keyboard). The [Git
 - **UI**: Jetpack Compose with Material 3 Expressive, also for the keyboard itself
 - **Dictionaries**: AOSP LatinIME’s binary format (version 202), read in place by the app’s own reader; Polish and English (US) word lists from AOSP
 - **Data**: DataStore for settings, the learned words as JSON in the phone’s credential-encrypted storage
-- **Autofill**: [AndroidX Autofill](https://developer.android.com/jetpack/androidx/releases/autofill) for the password manager’s offers
+- **Autofill**: [AndroidX Autofill](https://developer.android.com/jetpack/androidx/releases/autofill) for password manager suggestions
 
 ## License
 
@@ -96,6 +105,8 @@ The bundled dictionaries’ word lists come from the Android Open Source Project
 - **English (US)**: derived from the Google Books Ngram Viewer Exports, version 3 (20200217), by Google ([storage.googleapis.com/books/ngrams/books/datasetsv3.html](https://storage.googleapis.com/books/ngrams/books/datasetsv3.html)), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); aggregated, filtered and converted
 
 How they were made: `dictionaries/README.md`.
+
+The emoji list comes from [Unicode Emoji](https://www.unicode.org/Public/emoji/latest/emoji-test.txt) and their names for search from the annotations of [Unicode CLDR](https://github.com/unicode-org/cldr), © Unicode, Inc., licensed under the [Unicode License v3](https://www.unicode.org/license.txt); selected and converted by `emoji/build.py`.
 
 ## Acknowledgments
 
