@@ -1,0 +1,93 @@
+package sh.hnet.keyboard.glide
+
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.Locale
+import kotlin.math.hypot
+import kotlin.random.Random
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import sh.hnet.keyboard.dictionary.BinaryDictionary
+import sh.hnet.keyboard.layout.Fixtures
+import sh.hnet.keyboard.learn.UserPairs
+import sh.hnet.keyboard.learn.UserWords
+import sh.hnet.keyboard.suggest.Proximity
+import sh.hnet.keyboard.suggest.Source
+import sh.hnet.keyboard.suggest.SuggestOptions
+import sh.hnet.keyboard.suggest.Suggester
+
+class GlideTest {
+    /** A finger's glide over [word]: through its keys' centers, each off by up to [noise] key widths, sampled every 0.15 key with the corners cut. */
+    private fun glide(word: String, keys: GlideKeys, random: Random = Random(1), noise: Float = 0f): List<GlidePoint> {
+        val path = ArrayList<Int>()
+        for (codePoint in word.codePoints().toArray()) {
+            val key = keys.keyOf(codePoint) ?: continue
+            if (path.lastOrNull() != key) path += key
+        }
+        val jittered = path.map { keys.centers.getValue(it) }.map { GlidePoint(it.x + (random.nextFloat() - 0.5f) * 2 * noise, it.y + (random.nextFloat() - 0.5f) * 2 * noise) }
+        var length = 0f
+        for (i in 1 until jittered.size) length += hypot(jittered[i].x - jittered[i - 1].x, jittered[i].y - jittered[i - 1].y)
+        val dense = GlideDecoder.resample(jittered, maxOf(2, (length / 0.15f).toInt()))
+        return dense.indices.map { i ->
+            val part = dense.subList(maxOf(0, i - 2), minOf(dense.lastIndex, i + 2) + 1)
+            GlidePoint(part.map { it.x }.average().toFloat(), part.map { it.y }.average().toFloat())
+        }
+    }
+
+    private fun dictionary(path: String) = BinaryDictionary.read(ByteBuffer.wrap(File(path).readBytes()))
+
+    @Test
+    fun `a letter with a diacritic glides over its bare letter's key, unless the layout has a key for it`() {
+        val polish = GlideKeys.of(Fixtures.layout("qwerty_pl"))
+        assertEquals('z'.code, polish.keyOf('ż'.code))
+        assertEquals('z'.code, polish.keyOf('Ź'.code))
+        val german = GlideKeys.of(Fixtures.layout("qwertz_de"))
+        assertEquals('ä'.code, german.keyOf('ä'.code))
+        assertEquals(null, polish.keyOf('7'.code))
+        // ß has no key of its own: the s it's held on (review)
+        assertEquals('s'.code, german.keyOf('ß'.code))
+    }
+
+    @Test
+    fun `glides over the bundled dictionaries find the word, the likeliest first, in a few milliseconds (SPEC 8)`() {
+        for ((file, layout, language) in listOf(Triple("main_en_US.dict", "qwerty_us", "en"), Triple("main_pl.dict", "qwerty_pl", "pl"))) {
+            val keys = GlideKeys.of(Fixtures.layout(layout))
+            val dictionary = dictionary("src/main/assets/dictionaries/$file")
+            val suggester = Suggester(listOf(Source(language, dictionary, Proximity.NONE)), Locale.forLanguageTag(language), glideKeys = keys)
+            val random = Random(7)
+            val words = ArrayList<String>()
+            dictionary.forEachWord { if (it.frequency >= 120 && it.word.length >= 2 && it.word.all(Char::isLetter) && it.word == it.word.lowercase() && !it.possiblyOffensive && !it.notAWord) words += it.word }
+            val sample = words.shuffled(random).take(150)
+            suggester.glide(glide(sample.first(), keys), null, SuggestOptions())
+            var top1 = 0
+            var top3 = 0
+            val started = System.nanoTime()
+            for (word in sample) {
+                val found = suggester.glide(glide(word, keys, random, 0.3f), null, SuggestOptions())
+                if (found.firstOrNull() == word) top1++
+                if (word in found.take(3)) top3++
+            }
+            val ms = (System.nanoTime() - started) / 1e6 / sample.size
+            assertTrue("$file top1 $top1", top1 >= sample.size * 85 / 100)
+            assertTrue("$file top3 $top3", top3 >= sample.size * 95 / 100)
+            // A wide margin: the build machine's load isn't the decoder's (review)
+            assertTrue("$file $ms ms", ms < 200)
+        }
+    }
+
+    @Test
+    fun `the word before decides between words of the same path, the learned words glide too`() {
+        val keys = GlideKeys.of(Fixtures.layout("qwerty_us"))
+        val pairs = UserPairs()
+        val words = UserWords()
+        val suggester = Suggester(listOf(Source("en", dictionary("src/test/resources/pairs_en.dict"), Proximity.NONE)), Locale.US, words, pairs, keys)
+        // "lets" and "let's" are the same keys: the dictionary's pairs decide
+        assertEquals("lets", suggester.glide(glide("lets", keys), "she", SuggestOptions()).first())
+        assertEquals("let's", suggester.glide(glide("lets", keys), "so", SuggestOptions()).first())
+        // A learned word, no dictionary's, is found; not where learning isn't used
+        words.add("qwerty", "en", 0)
+        assertEquals("qwerty", suggester.glide(glide("qwerty", keys), null, SuggestOptions()).first())
+        assertTrue("qwerty" !in suggester.glide(glide("qwerty", keys), null, SuggestOptions(learned = false)))
+    }
+}

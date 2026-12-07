@@ -7,6 +7,10 @@ import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.dictionary.DictionaryFormatException
 import sh.hnet.keyboard.dictionary.DictionaryWord
 import sh.hnet.keyboard.dictionary.Folding
+import sh.hnet.keyboard.glide.GlideDecoder
+import sh.hnet.keyboard.glide.GlideKeys
+import sh.hnet.keyboard.glide.GlideLexicon
+import sh.hnet.keyboard.glide.GlidePoint
 import sh.hnet.keyboard.learn.UserPairs
 import sh.hnet.keyboard.learn.UserWords
 
@@ -61,7 +65,7 @@ data class SuggestOptions(
  * - A typo is corrected when the best candidate is a whole word within the typed word's length's budget and the dictionary's whitelist (AOSP's "ill" → "I'll") always is.
  * - Capitals as typed carry over: a first capital, or all of them; a dictionary word's own capitals stay ("Warszawa").
  */
-class Suggester(private val sources: List<Source>, private val locale: Locale, private val userWords: UserWords? = null, private val userPairs: UserPairs? = null) {
+class Suggester(private val sources: List<Source>, private val locale: Locale, private val userWords: UserWords? = null, private val userPairs: UserPairs? = null, private val glideKeys: GlideKeys? = null) {
     /** The keyboard's own language has a dictionary: without one (learned words alone, SPEC §3.12) nothing is corrected. */
     val corrects: Boolean = sources.firstOrNull()?.dictionary !== BinaryDictionary.EMPTY
 
@@ -310,6 +314,56 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     @Volatile
     private var pairCache: Pair<String, List<Map<Int, Int>>>? = null
 
+    /** Each source's words as glides over the keyboard's layout (SPEC §8), built at the first glide (some 50 ms a dictionary); none without [glideKeys]. */
+    private val glideLexicons: List<GlideLexicon> by lazy {
+        val keys = glideKeys ?: return@lazy emptyList()
+        sources.map { source ->
+            val words = ArrayList<Pair<String, Int>>()
+            try {
+                // Not what isn't a word ("alot"), nor what may offend: a glide puts its word in without asking
+                source.dictionary.forEachWord { if (!it.notAWord && !it.possiblyOffensive) words += it.word to it.frequency }
+            } catch (_: DictionaryFormatException) {
+                words.clear()
+            }
+            GlideLexicon(keys, words.asSequence())
+        }
+    }
+
+    /** The learned words as glides, built again when they change. */
+    @Volatile
+    private var learnedGlides: Pair<List<Triple<String, Int, String>>, GlideLexicon>? = null
+
+    private fun learnedLexicon(): GlideLexicon? {
+        val keys = glideKeys ?: return null
+        val words = userWords ?: return null
+        // Built again only where the learned words changed, not at every seen-once use (review); the words read once, so the cache matches them
+        val learned = sources.flatMap { source -> words.learned(source.language).map { Triple(it.word, UserWords.frequencyOf(it), source.language) } }
+        learnedGlides?.takeIf { it.first == learned }?.let { return it.second }
+        return GlideLexicon(keys, learned.asSequence().map { it.first to it.second }).also { learnedGlides = learned to it }
+    }
+
+    /**
+     * The words a glide may mean, the likeliest first (SPEC §8; owner, 7 Dec 2026: the decoder after SHARK², the word before counted): each candidate's distance from the glide as a Gaussian of [GLIDE_SIGMA] key widths, its frequency and the pair with [context] (the user's or the dictionary's, as the typing's suggestions have it) as log-likelihoods; the learned words too where [options] allows.
+     */
+    fun glide(points: List<GlidePoint>, context: String?, options: SuggestOptions, previous: List<String> = emptyList(), limit: Int = 3): List<String> {
+        if (points.isEmpty() || glideKeys == null) return emptyList()
+        // Each dictionary with its language's weight in a pair typed together (SPEC §6.6; review), the learned words with the keyboard's own
+        val weights = languageWeights(previous)
+        val lexicons = glideLexicons.mapIndexed { index, lexicon -> lexicon to (weights[sources[index].language] ?: 0) } +
+            listOfNotNull(if (options.learned) learnedLexicon()?.let { it to (weights[sources.first().language] ?: 0) } else null)
+        // One spelling a word: "us" and "US" are one path (review), the likeliest kept
+        val best = HashMap<String, Pair<String, Float>>()
+        for ((lexicon, weight) in lexicons) {
+            for (candidate in GlideDecoder.decode(points, lexicon, GLIDE_CANDIDATES)) {
+                val bonus = context?.let { pairBonus(it, candidate.word, candidate.frequency, options.learned) } ?: 0
+                val score = -(candidate.distance * candidate.distance) / (2 * GLIDE_SIGMA * GLIDE_SIGMA) + (candidate.frequency + bonus + weight) * STEP_LOG
+                val key = candidate.word.lowercase(locale)
+                if (score > (best[key]?.second ?: -Float.MAX_VALUE)) best[key] = candidate.word to score
+            }
+        }
+        return best.values.sortedByDescending { it.second }.take(limit).map { it.first }
+    }
+
     /** What the word before adds to [word]'s score: a pair the user typed (up to 4 counts), or the dictionary's pair above the word's own frequency, the larger. */
     private fun pairBonus(context: String, word: String, frequency: Int, learned: Boolean): Int {
         val user = if (learned && userPairs != null) minOf(userPairs.count(context, word, sources.map { it.language }), 4) * USER_PAIR_STEPS else 0
@@ -346,6 +400,15 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     }
 
     private companion object {
+        /** The glide decoder's spread: a word's path this far off (in key widths) is one standard deviation away (tuned on synthetic glides: 0.15–0.2 best; the safer end). */
+        const val GLIDE_SIGMA = 0.2f
+
+        /** Candidates each lexicon gives a glide before the ranking. */
+        const val GLIDE_CANDIDATES = 30
+
+        /** A frequency step as a natural log: 20 steps a doubling. */
+        const val STEP_LOG = 0.0347f
+
         /** Candidates taken from each dictionary. */
         const val PER_SOURCE = 12
 
