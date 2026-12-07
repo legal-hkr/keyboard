@@ -22,7 +22,7 @@
     <string name="language_name_pl" translatable="false">Polski</string>
     <string name="title_settings_reset">Reset</string>
     <string name="desc_settings_reset_row">Restore default settings</string>
-    <string name="desc_settings_reset">Every setting returns to its default and the app follows the system language.</string>
+    <string name="desc_settings_reset">Every setting returns to its default, and the app follows the system language.</string>
     <string name="button_restore_defaults">Restore defaults</string>
     <string name="title_confirm_restore_defaults">Restore defaults?</string>
     <string name="msg_confirm_restore_defaults">Every setting will return to its default, and the app will follow the system language.</string>
@@ -148,7 +148,7 @@
 
     <!-- Stage 1h: Appearance -->
     <string name="title_settings_look">Appearance</string>
-    <string name="title_sample">Sample</string>
+    <string name="title_sample">Preview</string>
     <string name="desc_settings_look">Height: %1$s</string>
     <string name="title_height">Keyboard height</string>
     <string name="label_height_extra_short">Extra short</string>
@@ -209,7 +209,7 @@
     <string name="msg_data_backup_note">Learned words come from what you type. In the backup file, they’re stored as plain text anyone can read.</string>
     <string name="msg_restore_data_summary">Learned words from the backup will be added to the current ones.</string>
     <string name="msg_data_restored">Learned words restored</string>
-    <string name="error_data_backup_in_wizard"><![CDATA[<b>%s</b> is a data backup. Restore it in Settings, in Backup and restore.]]></string>
+    <string name="error_data_backup_in_wizard"><![CDATA[<b>%s</b> is a data backup. Restore it in Settings › Backup and restore.]]></string>
     <!-- Stage 2e-2: Learned words -->
     <string name="title_learned_words">Learned words</string>
     <string name="hint_search_words">Search learned words</string>
@@ -225,7 +225,7 @@
     <string name="msg_forget_learned">Bundled dictionaries stay. Words you added manually will be forgotten too.</string>
     <string name="button_forget">Forget</string>
     <string name="msg_learned_empty">Words the keyboard learns appear here.</string>
-    <string name="msg_learned_unreadable">Learned words can’t be read.</string>
+    <string name="msg_learned_unreadable">Couldn’t read the learned words.</string>
     <string name="label_added_manually">Added manually</string>
     <string name="content_description_clear_search">Clear search</string>
     <plurals name="desc_learned_words">
@@ -242,25 +242,25 @@
     <!-- Stage 1j: backup and restore, the wizard's backup step -->
     <string name="title_backup">Backup and restore</string>
     <string name="desc_backup_row">Settings and learned words</string>
-    <string name="msg_backup_intro">A settings backup holds the keyboard’s settings, its languages and one-handed mode.</string>
+    <string name="msg_backup_intro">A settings backup includes the keyboard’s settings, its languages and one-handed mode.</string>
     <string name="label_create_backup">Create backup</string>
     <string name="label_last_backup">Last backup: %s</string>
     <string name="label_no_backup">No backup yet</string>
     <string name="label_saving_backup">Saving…</string>
     <string name="label_restore_backup">Restore from backup</string>
     <string name="desc_restore_backup">Replaces the settings</string>
-    <string name="msg_backup_not_in">The app’s language is not in the backup.</string>
+    <string name="msg_backup_not_in">The backup doesn’t include the app’s language.</string>
     <string name="title_restore_confirm">Restore this backup?</string>
     <string name="msg_restore_from"><![CDATA[<b>%1$s</b> – made on %2$s with version %3$s.]]></string>
     <string name="msg_restore_summary">The current settings will be replaced.</string>
     <string name="msg_restored">Settings restored</string>
     <string name="msg_backup_saved"><![CDATA[Backup saved as <b>%s</b>]]></string>
-    <string name="error_backup_write"><![CDATA[Keyboard couldn’t write <b>%s</b>.]]></string>
-    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> isn’t a Keyboard backup.]]></string>
-    <string name="error_backup_newer">This backup was made by a newer version of Keyboard. Update the app to restore it.</string>
-    <string name="error_backup_unreadable"><![CDATA[Keyboard couldn’t read <b>%s</b>.]]></string>
-    <string name="error_restore">Keyboard couldn’t restore the settings.</string>
-    <string name="error_reset">Keyboard couldn’t restore the default settings.</string>
+    <string name="error_backup_write"><![CDATA[Couldn’t write <b>%s</b>.]]></string>
+    <string name="error_backup_not_ours"><![CDATA[<b>%s</b> isn’t a backup from this app.]]></string>
+    <string name="error_backup_newer">This backup was made by a newer version of the app. Update the app to restore it.</string>
+    <string name="error_backup_unreadable"><![CDATA[Couldn’t read <b>%s</b>.]]></string>
+    <string name="error_restore">Couldn’t restore the settings.</string>
+    <string name="error_reset">Couldn’t restore the default settings.</string>
     <string name="button_show">Show</string>
     <string name="label_step">Step %1$d of %2$d</string>
     <string name="button_start">Start</string>
