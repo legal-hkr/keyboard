@@ -62,7 +62,8 @@ class LayoutStoreTest {
     fun `Android's subtypes match the shipped languages`() {
         val xml = File("src/main/res/xml/method.xml").readText()
         val subtypes = Regex("""languageTag="([^"]+)"[^/]*subtypeId="(\d+)"""").findAll(xml).map { Locale.forLanguageTag(it.groupValues[1]).language to it.groupValues[2].toInt() }.toList()
-        assertEquals(Fixtures.store.index.languages.map { it.tag to it.subtypeId }, subtypes)
+        // And Emoji's, of no language (owner, 7 Dec 2026)
+        assertEquals(Fixtures.store.index.languages.map { it.tag to it.subtypeId } + ("zxx" to 1100), subtypes)
     }
 
     @Test
@@ -73,6 +74,6 @@ class LayoutStoreTest {
             val name = Regex("""<string name="${match.groupValues[1]}"[^>]*>([^<]+)</string>""").find(strings)!!.groupValues[1]
             Locale.forLanguageTag(match.groupValues[2]).language to name
         }.toList()
-        assertEquals(Fixtures.store.index.languages.map { it.tag to Fixtures.store.keyboardFor(it.tag).name }, labels)
+        assertEquals(Fixtures.store.index.languages.map { it.tag to Fixtures.store.keyboardFor(it.tag).name } + ("zxx" to "Emoji"), labels)
     }
 }

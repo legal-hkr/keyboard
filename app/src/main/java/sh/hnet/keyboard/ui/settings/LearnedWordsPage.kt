@@ -69,6 +69,7 @@ import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.dictionary.Folding
+import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.learn.UserWord
 import sh.hnet.keyboard.ui.components.ConfirmDestructiveDialog
 import sh.hnet.keyboard.ui.components.DestructiveButton
@@ -117,7 +118,8 @@ fun LearnedWordsScreen(onBack: () -> Unit) {
     LaunchedEffect(Unit) { app.readLearned { read = it } }
     val field = rememberTextFieldState()
     val query = Folding.fold(field.text.toString().trim())
-    val languages = settings.languages.map { it.tag }
+    // The typing languages: Emoji isn't one (review)
+    val languages = settings.languages.map { it.tag }.filter { it != LayoutStore.EMOJI }
     val collator = remember { Collator.getInstance(Locale.forLanguageTag("pl")) }
     // Read and sorted once a change, not at every letter of the search (review)
     val learned = remember(read, changes) {

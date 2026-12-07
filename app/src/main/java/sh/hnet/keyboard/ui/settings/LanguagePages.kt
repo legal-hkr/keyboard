@@ -78,8 +78,13 @@ internal fun layoutStore(): LayoutStore = (LocalContext.current.applicationConte
 /** The phone's language, not the app's own: the pairing follows it (SPEC §3.11). */
 private fun phoneLanguage(): String = Resources.getSystem().configuration.locales[0].language
 
-/** A language's own name ("Polski", "English"). */
-internal fun LayoutStore.name(tag: String): String = keyboardFor(tag).name
+/** A language's own name ("Polski", "English"); Emoji's, as Android's switch names it. */
+internal fun LayoutStore.name(tag: String): String = if (tag == LayoutStore.EMOJI) EMOJI_NAME else keyboardFor(tag).name
+
+private const val EMOJI_NAME = "Emoji"
+
+/** Whether [tag] can leave [languages]: Emoji always, a language while another stays (Emoji alone types nothing). */
+private fun removable(tag: String, languages: List<String>): Boolean = tag == LayoutStore.EMOJI || languages.count { it != LayoutStore.EMOJI && it != tag } > 0
 
 /** The Languages and layouts row's summary: the languages' own names in the user's order ("Polski, English"). */
 @Composable
@@ -108,7 +113,7 @@ private fun rememberRemoveLanguage(): (String) -> Unit {
                 var removed: LanguageChoice? = null
                 val written = preferences.updateSettings { settings ->
                     position = settings.languages.indexOfFirst { it.tag == tag }
-                    if (position < 0 || settings.languages.size < 2) {
+                    if (position < 0 || !removable(tag, settings.languages.map { it.tag })) {
                         settings
                     } else {
                         removed = settings.languages[position]
@@ -134,7 +139,7 @@ private fun rememberRemoveLanguage(): (String) -> Unit {
 }
 
 /**
- * Languages and layouts (SPEC §16.2, Board 25): the user's languages in their order, each with its layout and how it is typed; drag the handle to reorder, swipe a row away to remove it (Undo in the snackbar; the last one stays), tap it for its page. Add language offers the shipped languages not on the list. The Emoji and Remember-per-app switches join with their stages.
+ * Languages and layouts (SPEC §16.2, Board 25): the user's languages in their order, each with its layout and how it is typed; drag the handle to reorder, swipe a row away to remove it (Undo in the snackbar; the last one stays), tap it for its page. Add language offers the shipped languages not on the list. Emoji is on the list too (owner, 7 Dec 2026), its page for its key; Remember language for each app below the list.
  */
 @Composable
 fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {
@@ -180,20 +185,25 @@ fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {
         }
     }
     val keyboards = store.keyboards(settings.languages, phone)
-    val available = store.index.languages.map { it.tag }.filter { it !in stored }
+    val available = (store.index.languages.map { it.tag } + LayoutStore.EMOJI).filter { it !in stored }
     var adding by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         LazySettingsPage(title = stringResource(R.string.title_settings_languages), onBack = onBack, state = list) {
             itemsIndexed(rows, key = { _, tag -> tag }) { position, tag ->
                 val choice = settings.languages.firstOrNull { it.tag == tag } ?: return@itemsIndexed
-                val keyboard = keyboards.firstOrNull { it.tag == tag }
-                val layout = keyboard?.layout?.name ?: store.keyboardFor(tag, choice.layout).layout.name
-                val supporting = when {
-                    tag == phone -> stringResource(R.string.desc_layout_phone_language, layout)
-                    keyboard?.partner != null -> stringResource(R.string.desc_layout_with, layout, keyboard.partner.name)
-                    else -> layout
+                val supporting = if (tag == LayoutStore.EMOJI) {
+                    stringResource(if (settings.emojiKey) R.string.desc_emoji_key_on else R.string.desc_emoji_key_off)
+                } else {
+                    val keyboard = keyboards.firstOrNull { it.tag == tag }
+                    val layout = keyboard?.layout?.name ?: store.keyboardFor(tag, choice.layout).layout.name
+                    when {
+                        tag == phone -> stringResource(R.string.desc_layout_phone_language, layout)
+                        keyboard?.partner != null -> stringResource(R.string.desc_layout_with, layout, keyboard.partner.name)
+                        else -> layout
+                    }
                 }
+                val canRemove = removable(tag, rows)
                 val dragged = reorder.draggedKey == tag
                 val shape = groupShapes(position, rows.size).shape
                 val moves = moveActions(position, rows.size) { to -> update(reordered(rows.toMutableList().apply { add(to, removeAt(position)) })) }
@@ -203,10 +213,10 @@ fun LanguagesScreen(onBack: () -> Unit, onOpenLanguage: (String) -> Unit) {
                         .then(if (dragged) Modifier else Modifier.animateItem())
                         .padding(bottom = if (position < rows.lastIndex) SETTINGS_ROW_GAP else 0.dp)
                         .reorderableItem(reorder, tag, liftedShape = shape, liftedElevation = 1.dp)
-                        .semantics { customActions = moves + if (rows.size > 1) listOf(removeAction) else emptyList() },
+                        .semantics { customActions = moves + if (canRemove) listOf(removeAction) else emptyList() },
                 ) {
-                    // The last language can't be removed (SPEC §16.2)
-                    SwipeToRemove(shape, enabled = !dragged && rows.size > 1, onRemove = { remove(tag) }) {
+                    // The last language can't be removed (SPEC §16.2); Emoji can
+                    SwipeToRemove(shape, enabled = !dragged && canRemove, onRemove = { remove(tag) }) {
                         SegmentedListItem(
                             onClick = { onOpenLanguage(tag) },
                             shapes = groupShapes(position, rows.size),
@@ -267,6 +277,10 @@ private fun reordered(tags: List<String>): (KeyboardSettings) -> KeyboardSetting
  */
 @Composable
 fun KeyboardLanguageScreen(tag: String, onBack: () -> Unit) {
+    if (tag == LayoutStore.EMOJI) {
+        EmojiScreen(onBack)
+        return
+    }
     val (settings, update) = rememberKeyboardSettings()
     val store = layoutStore()
     val phone = phoneLanguage()
@@ -306,7 +320,7 @@ fun KeyboardLanguageScreen(tag: String, onBack: () -> Unit) {
                 }
             }
         }
-        if (settings.languages.size > 1) {
+        if (removable(tag, settings.languages.map { it.tag })) {
             DestructiveButton(
                 stringResource(R.string.button_remove_language, name),
                 R.drawable.ic_delete,
@@ -315,6 +329,39 @@ fun KeyboardLanguageScreen(tag: String, onBack: () -> Unit) {
                 Modifier.padding(top = 8.dp),
             )
         }
+    }
+}
+
+/**
+ * Emoji on the list (owner, 7 Dec 2026): the emoji key in the comma's place, or not (the panel then only through Android's switch), and Remove. Its page closes when it's gone, as a language's.
+ */
+@Composable
+private fun EmojiScreen(onBack: () -> Unit) {
+    val (settings, update) = rememberKeyboardSettings()
+    val remove = rememberRemoveLanguage()
+    if (settings.languages.none { it.tag == LayoutStore.EMOJI }) {
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
+    SettingsPage(title = EMOJI_NAME, onBack = onBack) {
+        SettingsGroup {
+            row { shapes ->
+                SettingsSwitchRow(
+                    shapes,
+                    R.drawable.ic_mood,
+                    stringResource(R.string.title_emoji_key),
+                    settings.emojiKey,
+                    { on -> update { it.copy(emojiKey = on) } },
+                    supporting = stringResource(R.string.desc_emoji_key),
+                )
+            }
+        }
+        DestructiveButton(
+            stringResource(R.string.button_remove_language, EMOJI_NAME),
+            R.drawable.ic_delete,
+            { remove(LayoutStore.EMOJI) },
+            Modifier.padding(top = 8.dp),
+        )
     }
 }
 

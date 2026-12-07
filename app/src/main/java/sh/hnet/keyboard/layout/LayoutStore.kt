@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 /** One of the user's keyboards (SPEC §3.11): a language with its layout, named in its own language for the space bar; [partner] is the phone's language when this one is typed together with it. */
 data class Keyboard(val tag: String, val locale: Locale, val name: String, val layout: LayoutSpec, val partner: Keyboard? = null)
 
-/** A language on the user's list (SPEC §3.11): its layout (null: the language's first) and whether it is typed together with the phone's language. */
+/** A language on the user's list (SPEC §3.11): its layout (null: the language's first) and whether it is typed together with the phone's language; or Emoji ([LayoutStore.EMOJI]). */
 @Serializable
 data class LanguageChoice(val tag: String, val layout: String? = null, val together: Boolean = true)
 
@@ -47,5 +47,12 @@ class LayoutStore(private val read: (String) -> String) {
     companion object {
         val EXTRAS = listOf("symbols", "symbols_more", "number", "phone", "datetime", "pin", "editing")
         private const val FALLBACK = "en"
+
+        /** Emoji on the user's list (owner, 7 Dec 2026): a keyboard of its own in Android's switch, no language, no layout; [keyboards] leaves it out. */
+        const val EMOJI = "emoji"
+
+        /** [languages] with Emoji at their end where they haven't it: a list from before Emoji (v0.1.0's, stored or backed up; owner, 7 Dec 2026). */
+        fun withEmoji(languages: List<LanguageChoice>): List<LanguageChoice> =
+            if (languages.any { it.tag == EMOJI }) languages else languages + LanguageChoice(EMOJI)
     }
 }

@@ -9,6 +9,7 @@ import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.input.KeyboardSettings
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.LanguageChoice
+import sh.hnet.keyboard.layout.LayoutStore
 
 class BackupTest {
     private val settings = KeyboardSettings(
@@ -103,9 +104,9 @@ class BackupTest {
         assertTrue(check is BackupCheck.Valid)
         // Neither section: nothing changes
         assertEquals(current, restore((check as BackupCheck.Valid).backup, current))
-        // Only the languages: the settings stay
+        // Only the languages: the settings stay (a file from before Emoji: Emoji at the list's end, owner 7 Dec 2026)
         val languagesOnly = restore(check.backup.copy(languages = listOf(BackupLanguage("pl"))), current)
-        assertEquals(current.settings.copy(languages = listOf(LanguageChoice("pl"))), languagesOnly.settings)
+        assertEquals(current.settings.copy(languages = listOf(LanguageChoice("pl"), LanguageChoice(LayoutStore.EMOJI))), languagesOnly.settings)
         assertEquals(oneHanded, languagesOnly.oneHanded)
         // A settings section with nothing in it: the defaults, the languages kept
         val emptySettings = restore(check.backup.copy(settings = BackupSettings()), current)
@@ -147,5 +148,18 @@ class BackupTest {
         assertEquals(listOf(LanguageChoice("pl")), restore(sample.copy(languages = listOf(BackupLanguage("pl", "azerty_fr")))).settings.languages)
         // Only languages this version doesn't ship: the default list
         assertEquals(KeyboardSettings().languages, restore(sample.copy(languages = listOf(BackupLanguage("fr")))).settings.languages)
+    }
+
+    @Test
+    fun `Emoji in a backup is kept where it is, its key setting restored, never alone (owner, 7 Dec 2026)`() {
+        val written = Backup.of(settings.copy(languages = listOf(LanguageChoice(LayoutStore.EMOJI), LanguageChoice("en")), emojiKey = false), oneHanded, "0.2.0", 2, "x")
+        assertEquals(listOf(LayoutStore.EMOJI, "en"), written.languages!!.map { it.tag })
+        val restored = restore(written)
+        assertEquals(listOf(LayoutStore.EMOJI, "en"), restored.settings.languages.map { it.tag })
+        assertEquals(false, restored.settings.emojiKey)
+        // Removed by the user: a newer file without it stays without it
+        assertEquals(listOf("en"), restore(Backup.of(settings.copy(languages = listOf(LanguageChoice("en"))), oneHanded, "0.2.0", 2, "x")).settings.languages.map { it.tag })
+        // Emoji alone types nothing: the default list
+        assertEquals(KeyboardSettings().languages, restore(written.copy(languages = listOf(BackupLanguage(LayoutStore.EMOJI)))).settings.languages)
     }
 }

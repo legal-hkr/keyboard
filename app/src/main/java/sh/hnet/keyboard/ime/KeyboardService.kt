@@ -57,7 +57,6 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
@@ -75,6 +74,7 @@ import sh.hnet.keyboard.input.Field
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.KeyKind
 import sh.hnet.keyboard.layout.Keyboard
+import sh.hnet.keyboard.layout.LayoutStore
 import sh.hnet.keyboard.suggest.Proximity
 import sh.hnet.keyboard.suggest.Source
 import sh.hnet.keyboard.suggest.Suggester
@@ -179,7 +179,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         preferences = Preferences(this)
         val settings = runBlocking { preferences.settings.first() }
         // The keyboard Android has as current (it remembers it across restarts) where the user's list has it, else the phone's language: a fallback switch here would make Android's answer look like an earlier switch's and drop it (review)
-        val current = getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let(::tagOf)?.takeIf { tag -> settings.languages.any { it.tag == tag } }
+        val current = getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let(::tagOf)?.takeIf { tag -> tag != LayoutStore.EMOJI && settings.languages.any { it.tag == tag } }
         controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(current ?: phoneLanguage()), SystemClock::uptimeMillis)
         controller.locked = !unlocked.value
         keysWanted.value = runBlocking { preferences.keysOverPhysical.first() }
@@ -189,6 +189,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // The user's languages, then the one Android has as current (it remembers it across restarts); the user's switches go back to Android as its subtype
         // Android hears of a switch from the first list on: the phone's language may not be on it (review)
         controller.onKeyboard = { keyboard -> subtypeOf(keyboard.tag)?.let { switchInputMethod(methodId, it) } }
+        controller.onEmojiKeyboard = { subtypeOf(LayoutStore.EMOJI)?.let { switchInputMethod(methodId, it) } }
         updateKeyboards()
         getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it), chosenByUser = false) }
         controller.onOneHanded = { value -> lifecycleScope.launch { preferences.setOneHanded(value) } }
@@ -326,7 +327,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             lastApp = app
             if (controller.settings.rememberPerApp) app?.let { appLanguages[it] }?.let(controller::chooseLanguage)
         }
-        tellAndroid()
+        // A restart (a rotation) on Android's Emoji keeps it: the panel stays (review)
+        if (!(restarting && controller.androidOnEmoji)) tellAndroid()
         controller.start(Field.of(info.inputType, info.imeOptions), info.initialSelStart, info.initialSelEnd, restarting)
     }
 
@@ -341,6 +343,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     /** Android's current subtype brought to the keyboard's language where they differ: a switch made before the service was attached (onCreate) never reached it (review, 6 Dec 2026). */
     private fun tellAndroid() {
+        // A field starts with letters: Android's Emoji goes back to the language too
         val current = getSystemService(InputMethodManager::class.java).currentInputMethodSubtype
         if (current != null && tagOf(current) == controller.keyboard.tag) return
         subtypeOf(controller.keyboard.tag)?.let { switchInputMethod(methodId, it) }
@@ -436,6 +439,25 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         super.onCurrentInputMethodSubtypeChanged(newSubtype)
         val manager = getSystemService(InputMethodManager::class.java)
         val tag = tagOf(newSubtype)
+        val previous = lastSubtypeTag
+        lastSubtypeTag = tag
+        val emojiOn = controller.settings.languages.any { it.tag == LayoutStore.EMOJI }
+        // Emoji through Android's switch (owner, 7 Dec 2026): the panel, the language staying for ABC; off the user's list (enabled in Android's own settings), Android set back to the list and to the language (review)
+        if (tag == LayoutStore.EMOJI) {
+            if (emojiOn) {
+                controller.selectEmoji()
+            } else {
+                EnabledSubtypes.sync(this, controller.settings.languages.map { it.tag })
+                subtypeOf(controller.keyboard.tag)?.let { switchInputMethod(methodId, it) }
+            }
+            return
+        }
+        // Android moved off Emoji just removed from the list: no choice of the user's, the keyboard's language stays (review: it switched and was remembered for the app)
+        if (previous == LayoutStore.EMOJI && !emojiOn) {
+            controller.leaveEmoji()
+            if (tag != controller.keyboard.tag) subtypeOf(controller.keyboard.tag)?.let { switchInputMethod(methodId, it) }
+            return
+        }
         // A language Android has that the user's list hasn't (enabled in Android's own settings): the list stays the user's, Android's set back to it (review)
         if (controller.keyboards.none { it.tag == tag }) EnabledSubtypes.sync(this, controller.settings.languages.map { it.tag })
         // Android moved off a language no longer enabled (just removed from the list): not the user's choice for this app (review)
@@ -443,6 +465,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         val forced = current != null && manager.getEnabledInputMethodSubtypeList(null, false).none { it == current }
         controller.selectLanguage(tag, chosenByUser = !forced)
     }
+
+    /** The language (or Emoji) Android last reported as current. */
+    private var lastSubtypeTag: String? = null
 
     private val store get() = (application as KeyboardApplication).layouts
 
@@ -511,7 +536,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private fun updateKeyboards() = controller.useKeyboards(store.keyboards(controller.settings.languages, phoneLanguage()))
 
     /** The language of one of this keyboard's subtypes (its tag's language: "en-US" is "en"). */
-    private fun tagOf(subtype: InputMethodSubtype): String = Locale.forLanguageTag(subtype.languageTag).language
+    private fun tagOf(subtype: InputMethodSubtype): String = EnabledSubtypes.tagOf(subtype.languageTag)
 
     /** The subtype Android knows a language by. */
     private fun subtypeOf(tag: String): InputMethodSubtype? {

@@ -21,4 +21,11 @@
         android:imeSubtypeMode="keyboard"
         android:isAsciiCapable="true"
         android:subtypeId="1003" />
+    <!-- Emoji, a keyboard of the switch's cycle (owner, 7 Dec 2026): no language ("zxx", no linguistic content), the panel of emoji -->
+    <subtype
+        android:label="@string/subtype_emoji"
+        android:languageTag="zxx"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="false"
+        android:subtypeId="1100" />
 </input-method>

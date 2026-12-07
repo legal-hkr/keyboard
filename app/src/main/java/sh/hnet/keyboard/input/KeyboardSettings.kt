@@ -1,6 +1,7 @@
 package sh.hnet.keyboard.input
 
 import sh.hnet.keyboard.layout.LanguageChoice
+import sh.hnet.keyboard.layout.LayoutStore
 
 /** Vibration on key press (SPEC §16.2): none, Android's keyboard vibration, or the keyboard's own light or strong click. */
 enum class Vibration { OFF, SYSTEM, LIGHT, STRONG }
@@ -48,7 +49,7 @@ data class KeyboardSettings(
     val learn: Boolean = true,
     /** Each app opens in the language last chosen there through Android's switch (SPEC §3.11, owner: on; switched off, the remembered languages are forgotten). */
     val rememberPerApp: Boolean = true,
-    /** The emoji key in the comma's place on the letters (owner, 7 Dec 2026: on; its switch is on Emoji's page, 3a-2). */
+    /** The emoji key in the comma's place on the letters while Emoji is on the list (owner, 7 Dec 2026: on; its switch is on Emoji's page). */
     val emojiKey: Boolean = true,
     /** The long press's first choice drawn in each key's corner (SPEC §3.4); off, the top row still shows its digits while the number row is off. Off by default, as the number row (owner, 6 Dec 2026). */
     val hints: Boolean = false,
@@ -62,8 +63,8 @@ data class KeyboardSettings(
     val height: KeyHeight = KeyHeight.MEDIUM,
     /** The letters split in two halves on a large screen (SPEC §10.2). */
     val split: Boolean = true,
-    /** The user's languages in their order (SPEC §3.11): Polski and English by default. */
-    val languages: List<LanguageChoice> = listOf(LanguageChoice("pl"), LanguageChoice("en")),
+    /** The user's languages in their order (SPEC §3.11), and Emoji (owner, 7 Dec 2026): Polski, English and Emoji by default. */
+    val languages: List<LanguageChoice> = listOf(LanguageChoice("pl"), LanguageChoice("en"), LanguageChoice(LayoutStore.EMOJI)),
 )
 
 /** The long-press delay's range and step (SPEC §3.4). */

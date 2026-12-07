@@ -180,6 +180,10 @@
     <string name="title_type_together">Pisz razem z: %1$s</string>
     <string name="desc_type_together">Podpowiedzi i poprawki w obu językach</string>
     <string name="button_remove_language">Usuń: %1$s</string>
+    <string name="title_emoji_key">Klawisz emoji zamiast przecinka</string>
+    <string name="desc_emoji_key">Po wyłączeniu emoji otwiera tylko przełącznik języków</string>
+    <string name="desc_emoji_key_on">Klawisz zamiast przecinka</string>
+    <string name="desc_emoji_key_off">Z przełącznika języków</string>
     <string name="msg_language_removed"><![CDATA[Usunięto <b>%s</b>]]></string>
     <string name="desc_layout_polish_programmers">QWERTY, polski programisty</string>
     <string name="button_undo">Cofnij</string>

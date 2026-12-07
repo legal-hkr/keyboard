@@ -416,6 +416,8 @@ class KeyboardController(
         rejected.clear()
         shift.reset()
         panel = if (field.keypad == Keypad.LETTERS) PanelKind.LETTERS else PanelKind.KEYPAD
+        // Android's Emoji goes back to the language with the field's start (the service tells it)
+        androidOnEmoji = false
         selectMode = false
         fromKeypad = false
         lettersAfterSpace = false
@@ -521,6 +523,8 @@ class KeyboardController(
 
     /** Android's current subtype changed (its own language switch, or the keyboard starting): the keyboard of that language, where the list has it. Android's late answer to an earlier switch of ours is not one (review: two quick taps flipped back). */
     fun selectLanguage(tag: String?, chosenByUser: Boolean = true) {
+        // Android's switch from Emoji to a language: the letters (review: the panel stayed)
+        leaveEmoji()
         val asked = asked
         if (asked != null && clock() - askedAt < ANSWER_MS) {
             if (tag == asked) this.asked = null
@@ -763,15 +767,60 @@ class KeyboardController(
             KeyKind.SYMBOLS_MORE -> showPanel(PanelKind.SYMBOLS_MORE)
             KeyKind.LETTERS -> when (panel) {
                 PanelKind.EDITING -> showPanel(beforeEditing)
+                PanelKind.EMOJI -> {
+                    showPanel(PanelKind.LETTERS)
+                    // Android on Emoji: back to the language too, its answer taken as ours
+                    if (androidOnEmoji) {
+                        androidOnEmoji = false
+                        asked = keyboard.tag
+                        askedAt = clock()
+                        onKeyboard(keyboard)
+                    }
+                }
                 else -> {
                     if (panel == PanelKind.KEYPAD) fromKeypad = true
                     showPanel(PanelKind.LETTERS)
                 }
             }
             KeyKind.EDIT -> edit(box.key.text)
-            KeyKind.EMOJI -> showPanel(PanelKind.EMOJI)
+            // The emoji panel is the Emoji keyboard however it opens (owner, 7 Dec 2026): Android's switch is told, its list shows Emoji, its button goes back to the language
+            KeyKind.EMOJI -> {
+                showPanel(PanelKind.EMOJI)
+                androidOnEmoji = true
+                onEmojiKeyboard()
+            }
             else -> Unit
         }
+    }
+
+    /** Android's current keyboard is Emoji, the panel open (by its switch or the emoji key; owner, 7 Dec 2026): `ABC` switches Android back to the language. */
+    var androidOnEmoji = false
+        private set
+
+    /** The emoji key opened the panel: Android's switch to Emoji, so its list and button follow. */
+    var onEmojiKeyboard: () -> Unit = {}
+
+    /** Android left Emoji (its switch to a language, Emoji removed): the letters again where its panel was open. */
+    fun leaveEmoji() {
+        if (!androidOnEmoji) return
+        androidOnEmoji = false
+        if (panel == PanelKind.EMOJI) {
+            if (machine.active) apply(machine.cancel())
+            showPanel(PanelKind.LETTERS)
+        }
+    }
+
+    /** Emoji chosen in Android's switch: its panel where the field shows letters; a keypad's field stays as it is, and Android goes back to the language. */
+    fun selectEmoji() {
+        if (field.keypad != Keypad.LETTERS) {
+            asked = keyboard.tag
+            askedAt = clock()
+            onKeyboard(keyboard)
+            return
+        }
+        if (machine.active) apply(machine.cancel())
+        androidOnEmoji = true
+        showPanel(PanelKind.EMOJI)
     }
 
     /** A finger down on an emoji of the panel: the keys' vibration. */
@@ -1484,7 +1533,7 @@ class KeyboardController(
                 locale = keyboard.locale,
                 extras = store.extras,
                 fromKeypad = fromKeypad,
-                emojiKey = settings.emojiKey,
+                emojiKey = settings.emojiKey && settings.languages.any { it.tag == LayoutStore.EMOJI },
             ),
         ).let { rows ->
             // The editing panel's actions stay under the thumb: mirrored for the left hand (SPEC §14)

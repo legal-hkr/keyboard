@@ -124,6 +124,7 @@
     <string name="subtype_pl" translatable="false">Polski</string>
     <string name="subtype_en" translatable="false">English (US)</string>
     <string name="subtype_de" translatable="false">Deutsch</string>
+    <string name="subtype_emoji" translatable="false">Emoji</string>
 
     <!-- Stage 1g: the Typing page and Vibration and sound -->
     <string name="title_settings_group_typing">Typing</string>
@@ -185,6 +186,10 @@
     <string name="title_type_together">Type together with %1$s</string>
     <string name="desc_type_together">Suggestions and corrections in both languages</string>
     <string name="button_remove_language">Remove %1$s</string>
+    <string name="title_emoji_key">Emoji key in place of the comma</string>
+    <string name="desc_emoji_key">Off, emoji open only from the language switch</string>
+    <string name="desc_emoji_key_on">Key in place of the comma</string>
+    <string name="desc_emoji_key_off">From the language switch</string>
     <string name="msg_language_removed"><![CDATA[<b>%s</b> removed]]></string>
     <string name="desc_layout_polish_programmers">QWERTY, Polish programmer’s</string>
     <string name="button_undo">Undo</string>

@@ -23,6 +23,7 @@ import sh.hnet.keyboard.input.LONG_PRESS_MIN
 import sh.hnet.keyboard.input.LONG_PRESS_STEP
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.LanguageChoice
+import sh.hnet.keyboard.layout.LayoutStore
 
 /**
  * The keyboard's backup file (SPEC §16.2), shaped as Calculator's, Music's, Clock's and News's: the keyboard's settings, its languages and one-handed mode. Not in it: the app's language, the languages remembered for the apps, and nothing typed (the learned words have a data backup of their own, [DataBackupFile]). Pure Kotlin, unit-tested.
@@ -67,6 +68,8 @@ data class BackupSettings(
     val height: String? = null,
     val keyHeight: String? = null,
     val split: Boolean? = null,
+    /** The emoji key in the comma's place (owner, 7 Dec 2026); absent in a file from before Emoji, whose list then gets Emoji at its end. */
+    val emojiKey: Boolean? = null,
     val oneHanded: Boolean? = null,
     val oneHandedSide: String? = null,
 )
@@ -153,6 +156,7 @@ object Backup {
             height = settings.height.legacyName,
             keyHeight = settings.height.name,
             split = settings.split,
+            emojiKey = settings.emojiKey,
             oneHanded = oneHanded.on,
             oneHandedSide = oneHanded.side.name,
         ),
@@ -165,9 +169,15 @@ object Backup {
     fun restored(backup: BackupFile, current: Restored, shipped: Map<String, Set<String>>): Restored {
         val defaults = KeyboardSettings()
         val languages = backup.languages?.let { list ->
-            list.filter { it.tag in shipped }.distinctBy { it.tag }.map { language ->
-                LanguageChoice(language.tag, language.layout?.takeIf { it in shipped.getValue(language.tag) }, language.together ?: true)
-            }.ifEmpty { defaults.languages }
+            val restored = list.filter { it.tag in shipped || it.tag == LayoutStore.EMOJI }.distinctBy { it.tag }.map { language ->
+                if (language.tag == LayoutStore.EMOJI) LanguageChoice(LayoutStore.EMOJI) else LanguageChoice(language.tag, language.layout?.takeIf { it in shipped.getValue(language.tag) }, language.together ?: true)
+            }
+            // At least one language (Emoji alone types nothing); a list from before Emoji gets it at its end, as a stored one does (owner, 7 Dec 2026)
+            when {
+                restored.none { it.tag != LayoutStore.EMOJI } -> defaults.languages
+                backup.settings?.emojiKey == null -> LayoutStore.withEmoji(restored)
+                else -> restored
+            }
         } ?: current.settings.languages
         val s = backup.settings ?: return current.copy(settings = current.settings.copy(languages = languages))
         return Restored(
@@ -188,6 +198,7 @@ object Backup {
                 height = s.keyHeight?.let { name -> KeyHeight.entries.firstOrNull { it.name == name } } ?: s.height?.let(KeyHeight::legacy) ?: defaults.height,
                 split = s.split ?: defaults.split,
                 languages = languages,
+                emojiKey = s.emojiKey ?: defaults.emojiKey,
             ),
             oneHanded = OneHanded(
                 on = s.oneHanded ?: false,
@@ -242,6 +253,7 @@ object Backup {
         "height" to Type.STRING,
         "keyHeight" to Type.STRING,
         "split" to Type.BOOLEAN,
+        "emojiKey" to Type.BOOLEAN,
         "oneHanded" to Type.BOOLEAN,
         "oneHandedSide" to Type.STRING,
     )

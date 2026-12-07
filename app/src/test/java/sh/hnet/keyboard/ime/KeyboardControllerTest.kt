@@ -1673,4 +1673,39 @@ class KeyboardControllerTest {
         controller.typeEmoji("😀")
         assertEquals(listOf("ℹ️"), remembered)
     }
+
+    @Test
+    fun `Emoji in Android's switch opens the panel, ABC brings Android back to the language, the key only with Emoji on the list (owner, 7 Dec 2026)`() {
+        val told = mutableListOf<String>()
+        controller.onKeyboard = { told += it.tag }
+        start(InputType.TYPE_CLASS_TEXT)
+        val language = controller.keyboard.tag
+        controller.selectEmoji()
+        assertEquals(PanelKind.EMOJI, controller.panel)
+        assertEquals(language, controller.keyboard.tag)
+        tap(box(KeyKind.LETTERS))
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        assertEquals(listOf(language), told)
+        // Android's switch from Emoji to a language, the same one too: the letters (review)
+        controller.selectEmoji()
+        controller.selectLanguage(language)
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        assertFalse(controller.androidOnEmoji)
+        // Opened by its key: the same Emoji keyboard, Android told both ways (owner, 7 Dec 2026)
+        var emoji = 0
+        controller.onEmojiKeyboard = { emoji++ }
+        tap(box(KeyKind.EMOJI))
+        assertEquals(1, emoji)
+        assertTrue(controller.androidOnEmoji)
+        tap(box(KeyKind.LETTERS))
+        assertEquals(listOf(language, language), told)
+        // A number field stays on its keypad
+        start(InputType.TYPE_CLASS_NUMBER)
+        controller.selectEmoji()
+        assertEquals(PanelKind.KEYPAD, controller.panel)
+        // Emoji off the list: the comma
+        controller.update(controller.settings.copy(languages = controller.settings.languages.filter { it.tag != sh.hnet.keyboard.layout.LayoutStore.EMOJI }))
+        start(InputType.TYPE_CLASS_TEXT)
+        assertTrue(controller.geometry!!.keys.none { it.key.kind == KeyKind.EMOJI })
+    }
 }

@@ -31,6 +31,7 @@ import sh.hnet.keyboard.input.LONG_PRESS_MIN
 import sh.hnet.keyboard.input.LONG_PRESS_STEP
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.LanguageChoice
+import sh.hnet.keyboard.layout.LayoutStore
 
 /** The side the one-handed keys are pushed to (SPEC §10.3). */
 enum class Side { LEFT, RIGHT }
@@ -88,6 +89,10 @@ class Preferences(context: Context) {
     private val splitKey = booleanPreferencesKey("split")
     private val languagesKey = stringPreferencesKey("languages")
     private val rememberPerAppKey = booleanPreferencesKey("remember_language_per_app")
+    private val emojiKeyKey = booleanPreferencesKey("emoji_key")
+
+    /** Emoji offered on the stored list once (owner, 7 Dec 2026: v0.1.0's users get it too; removed by the user, it stays removed): set at every write of the settings. */
+    private val emojiOfferedKey = booleanPreferencesKey("emoji_offered")
     private val appLanguagesKey = stringPreferencesKey("app_languages")
 
     /** The keys' settings (SPEC §16.2), each with its default until the user changes it. */
@@ -120,6 +125,8 @@ class Preferences(context: Context) {
         prefs.keep(splitKey, next.split, defaults.split)
         prefs.keep(languagesKey, encodeLanguages(next.languages), encodeLanguages(defaults.languages))
         prefs.keep(rememberPerAppKey, next.rememberPerApp, defaults.rememberPerApp)
+        prefs.keep(emojiKeyKey, next.emojiKey, defaults.emojiKey)
+        prefs[emojiOfferedKey] = true
     }
 
     private fun <T> MutablePreferences.keep(key: Stored.Key<T>, value: T, default: T) {
@@ -165,8 +172,9 @@ class Preferences(context: Context) {
             height = prefs[heightKey]?.let { name -> KeyHeight.entries.firstOrNull { it.name == name } } ?: prefs[legacyHeightKey]?.let(KeyHeight::legacy) ?: defaults.height,
             split = prefs[splitKey] ?: defaults.split,
             // A list that can't be read, or an empty one, is the default list
-            languages = prefs[languagesKey]?.let(::decodeLanguages) ?: defaults.languages,
+            languages = prefs[languagesKey]?.let(::decodeLanguages)?.let { if (prefs[emojiOfferedKey] == true) it else LayoutStore.withEmoji(it) } ?: defaults.languages,
             rememberPerApp = prefs[rememberPerAppKey] ?: defaults.rememberPerApp,
+            emojiKey = prefs[emojiKeyKey] ?: defaults.emojiKey,
         )
     }
 
