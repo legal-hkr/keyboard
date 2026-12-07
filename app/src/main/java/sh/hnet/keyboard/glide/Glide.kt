@@ -1,10 +1,12 @@
 package sh.hnet.keyboard.glide
 
+import kotlin.math.acos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 import sh.hnet.keyboard.dictionary.Folding
+import sh.hnet.keyboard.layout.KeyBox
 import sh.hnet.keyboard.layout.KeyKind
 import sh.hnet.keyboard.layout.LayoutSpec
 
@@ -27,6 +29,22 @@ class GlideKeys(val centers: Map<Int, GlidePoint>, private val held: Map<Int, In
     companion object {
         /** A row's height in key widths: a key is about this much taller than wide (the default height's 48 dp keys of about 34 dp). */
         const val ROW_HEIGHT = 1.4f
+
+        /** The letters' keys as the keys area places them ([boxes], in pixels), in [unit]s (the letters' pitch): split halves and one-handed mode as they are on screen. */
+        fun of(boxes: List<KeyBox>, unit: Float): GlideKeys {
+            val centers = HashMap<Int, GlidePoint>()
+            val held = HashMap<Int, Int>()
+            for (box in boxes) {
+                val text = box.key.text
+                if (box.key.kind != KeyKind.CHAR || text.codePointCount(0, text.length) != 1 || !Character.isLetter(text.codePointAt(0))) continue
+                val letter = Character.toLowerCase(text.codePointAt(0))
+                centers[letter] = GlidePoint(box.visual.centerX / unit, box.visual.centerY / unit)
+                for (row in box.key.popup.rows) for (cell in row) {
+                    if (cell.text.codePointCount(0, cell.text.length) == 1 && Character.isLetter(cell.text.codePointAt(0))) held.putIfAbsent(Character.toLowerCase(cell.text.codePointAt(0)), letter)
+                }
+            }
+            return GlideKeys(centers, held.filterKeys { it !in centers })
+        }
 
         /** The letters' keys of [layout] as the keyboard draws it: rows centered, keys as wide as the file says. */
         fun of(layout: LayoutSpec, rowHeight: Float = ROW_HEIGHT): GlideKeys {
@@ -94,7 +112,7 @@ class GlideLexicon(val keys: GlideKeys, words: Sequence<Pair<String, Int>>) {
 }
 
 /** A glide's candidate: the word and how far the glide is from its ideal path (0 is a perfect match; about 1 is a key off on average). */
-data class GlideCandidate(val word: String, val frequency: Int, val distance: Float)
+data class GlideCandidate(val word: String, val frequency: Int, val distance: Float, val ends: Float = 0f, val turns: Float = 0f)
 
 /**
  * The glide decoder (SPEC §8), after SHARK² (Kristensson & Zhai, 2004): a glide is compared with each candidate word's ideal path – straight lines through its keys' centers – by where it goes (location) and by its form wherever on the keys (shape), both on [SAMPLES] points spread evenly along each. The candidates are the words starting and ending near the glide's ends whose keys the glide passes near in their order. Ranking them with frequencies and the word before is the caller's ([sh.hnet.keyboard.suggest.Suggester]). Pure.
@@ -118,25 +136,136 @@ object GlideDecoder {
     /** At most this many candidates measured in full, the nearest by their ends first. */
     private const val MAX_MEASURED = 4000
 
-    fun decode(glide: List<GlidePoint>, lexicon: GlideLexicon, limit: Int = 20): List<GlideCandidate> {
+    /** A turn: at least this many degrees within [CORNER_REACH] either side. */
+    private const val CORNER_DEGREES = 30f
+
+    /** How far either side of a point its turn is measured, in key widths. */
+    private const val CORNER_REACH = 0.8f
+
+    /** A turn missed by more than this counts as this (key widths). */
+    private const val TURN_CAP = 1.5f
+
+    /** From Shift every key passed may start the word: the words measured for each. */
+    private const val MAX_MEASURED_START = 3000
+
+    /**
+     * [keys]: where the keys are now (the lexicon's letters, placed as on screen); the lexicon's own places by default. [freeStart]: a glide from Shift (owner, 7 Dec 2026: its first letter was always the z or a it passed first) – a word may start at any key the glide passes, the glide compared from the point nearest that key on. Each candidate's [GlideCandidate.ends] is how far the glide's ends are from the word's first and last keys (squared, key widths): the finger starts and ends on purpose (owner: "hello" came out "help", o and p side by side).
+     */
+    fun decode(glide: List<GlidePoint>, lexicon: GlideLexicon, limit: Int = 20, keys: GlideKeys = lexicon.keys, freeStart: Boolean = false): List<GlideCandidate> {
         if (glide.isEmpty()) return emptyList()
-        val keys = lexicon.keys
-        val starts = near(keys, glide.first())
-        val ends = near(keys, glide.last())
         val fine = resample(glide, PASS_SAMPLES)
+        val starts = if (freeStart) passed(keys, fine) else near(keys, glide.first())
+        val ends = near(keys, glide.last())
         val sampled = resample(glide, SAMPLES)
         val shape = normalized(sampled)
+        val last = glide.last()
+        val corners = corners(fine)
         val found = ArrayList<GlideCandidate>()
-        var measured = 0
-        for (word in lexicon.words(starts, ends)) {
-            if (!passes(word.keys, keys, fine)) continue
-            if (++measured > MAX_MEASURED) break
-            val ideal = resample(word.keys.map { keys.centers.getValue(it) }, SAMPLES)
-            val location = meanDistance(sampled, ideal)
-            val form = meanDistance(shape, normalized(ideal))
-            found += GlideCandidate(word.word, word.frequency, location * (1 - SHAPE_WEIGHT) + form * SHAPE_WEIGHT)
+        // From Shift each key passed has a budget of its own (review: the keys by Shift, z and a, used it all up before the word's)
+        for (group in if (freeStart) starts.map { listOf(it) } else listOf(starts)) {
+            var measured = 0
+            for (word in lexicon.words(group, ends)) {
+                if (word.keys.any { it !in keys.centers }) continue
+                val from = passes(word.keys, keys, fine)
+                if (from < 0) continue
+                if (++measured > (if (freeStart) MAX_MEASURED_START else MAX_MEASURED)) break
+                val first = keys.centers.getValue(word.keys.first())
+                val lastKey = keys.centers.getValue(word.keys.last())
+                // From Shift: the glide from where it comes nearest the word's first key; the way there should be about straight (a word inside the glide, "day" in "monday", isn't one)
+                var detour = 0f
+                val (path, outline) = if (freeStart && from > 0) {
+                    val start = nearest(fine, from, first)
+                    var length = 0f
+                    for (i in 1..start) length += hypot(fine[i].x - fine[i - 1].x, fine[i].y - fine[i - 1].y)
+                    detour = length - hypot(fine[start].x - fine[0].x, fine[start].y - fine[0].y)
+                    resample(fine.subList(start, fine.size), SAMPLES).let { it to normalized(it) }
+                } else {
+                    sampled to shape
+                }
+                val ideal = resample(word.keys.map { keys.centers.getValue(it) }, SAMPLES)
+                val location = meanDistance(path, ideal)
+                val form = meanDistance(outline, normalized(ideal))
+                val endMiss = hypot(last.x - lastKey.x, last.y - lastKey.y)
+                val startMiss = if (freeStart) 0f else hypot(glide.first().x - first.x, glide.first().y - first.y)
+                val turns = turns(word.keys, keys, if (freeStart && from > 0) nearest(fine, from, first).let { start -> corners.filter { it > start } } else corners, fine)
+                found += GlideCandidate(word.word, word.frequency, location * (1 - SHAPE_WEIGHT) + form * SHAPE_WEIGHT, endMiss * endMiss + startMiss * startMiss + detour * detour, turns)
+            }
         }
-        return found.sortedBy { it.distance }.take(limit)
+        return found.sortedBy { it.distance + it.ends + it.turns }.take(limit)
+    }
+
+    /**
+     * Where [fine] turns (owner, 8 Dec 2026: "Kraków" always came out "krajów", "a-k-o" and "a-j-o" a key apart only at the turn, which the mean distance dilutes): the points turning most within [CORNER_REACH] either side, by at least [CORNER_DEGREES].
+     */
+    private fun corners(fine: List<GlidePoint>): List<Int> {
+        if (fine.size < 3) return emptyList()
+        var length = 0f
+        for (i in 1 until fine.size) length += hypot(fine[i].x - fine[i - 1].x, fine[i].y - fine[i - 1].y)
+        val step = length / (fine.size - 1)
+        if (step <= 0f) return emptyList()
+        val k = maxOf(2, (CORNER_REACH / step).toInt())
+        val angles = FloatArray(fine.size)
+        for (i in k until fine.size - k) angles[i] = turn(fine[i - k], fine[i], fine[i + k])
+        val found = ArrayList<Int>()
+        for (i in k until fine.size - k) {
+            if (angles[i] < CORNER_DEGREES) continue
+            var peak = true
+            for (j in maxOf(k, i - k)..minOf(fine.size - k - 1, i + k)) if (angles[j] > angles[i] || (angles[j] == angles[i] && j < i)) peak = false
+            if (peak) found += i
+        }
+        return found
+    }
+
+    /** The turn at [b] from [a] to [c], in degrees (0 straight on). */
+    private fun turn(a: GlidePoint, b: GlidePoint, c: GlidePoint): Float {
+        val ux = b.x - a.x
+        val uy = b.y - a.y
+        val vx = c.x - b.x
+        val vy = c.y - b.y
+        val lengths = hypot(ux, uy) * hypot(vx, vy)
+        if (lengths <= 0f) return 0f
+        return Math.toDegrees(acos(((ux * vx + uy * vy) / lengths).coerceIn(-1f, 1f).toDouble())).toFloat()
+    }
+
+    /**
+     * How far the glide's turns ([corners], places in [fine]; from Shift only those after the word's start) are from the word's (squared, key widths, each at most [TURN_CAP] keys): each key where the word turns from the glide's nearest turn, each turn of the glide from the word's nearest key (a wobble by a key the word has costs little).
+     */
+    private fun turns(word: IntArray, keys: GlideKeys, corners: List<Int>, fine: List<GlidePoint>): Float {
+        val centers = word.map { keys.centers.getValue(it) }
+        val glideTurns = corners.map { fine[it] }
+        var sum = 0f
+        for (i in 1 until centers.size - 1) {
+            if (turn(centers[i - 1], centers[i], centers[i + 1]) < CORNER_DEGREES) continue
+            val miss = glideTurns.minOfOrNull { hypot(it.x - centers[i].x, it.y - centers[i].y) } ?: TURN_CAP
+            sum += minOf(miss, TURN_CAP).let { it * it }
+        }
+        for (corner in glideTurns) {
+            val miss = centers.minOf { hypot(it.x - corner.x, it.y - corner.y) }
+            sum += minOf(miss, TURN_CAP).let { it * it }
+        }
+        return sum
+    }
+
+    /** The keys [fine] passes within [PASS_RADIUS] of, in the order it reaches them. */
+    private fun passed(keys: GlideKeys, fine: List<GlidePoint>): List<Int> {
+        val found = LinkedHashSet<Int>()
+        for (point in fine) for ((key, center) in keys.centers) if (hypot(center.x - point.x, center.y - point.y) <= PASS_RADIUS) found += key
+        return found.toList()
+    }
+
+    /** From [from] on, the point of [fine] nearest [center] while it keeps coming nearer. */
+    private fun nearest(fine: List<GlidePoint>, from: Int, center: GlidePoint): Int {
+        var best = from
+        var distance = hypot(fine[from].x - center.x, fine[from].y - center.y)
+        var i = from + 1
+        while (i < fine.size) {
+            val next = hypot(fine[i].x - center.x, fine[i].y - center.y)
+            if (next > distance) break
+            best = i
+            distance = next
+            i++
+        }
+        return best
     }
 
     /** The keys within [END_RADIUS] of [point], the nearest first (the words measured are the nearest groups' first; review), the nearest always. */
@@ -146,15 +275,17 @@ object GlideDecoder {
         return distances.filter { it.second <= END_RADIUS }.map { it.first }.ifEmpty { listOf(nearest.first) }
     }
 
-    /** The glide passes within [PASS_RADIUS] of each of [word]'s keys, in their order. */
-    private fun passes(word: IntArray, keys: GlideKeys, fine: List<GlidePoint>): Boolean {
+    /** Where the glide first comes within [PASS_RADIUS] of [word]'s first key, where it passes each of its keys in order; -1 where it doesn't. */
+    private fun passes(word: IntArray, keys: GlideKeys, fine: List<GlidePoint>): Int {
         var at = 0
+        var first = -1
         for (key in word) {
             val center = keys.centers.getValue(key)
             while (at < fine.size && hypot(fine[at].x - center.x, fine[at].y - center.y) > PASS_RADIUS) at++
-            if (at == fine.size) return false
+            if (at == fine.size) return -1
+            if (first < 0) first = at
         }
-        return true
+        return first
     }
 
     /** [points] as [count] points spread evenly along their path (a single point repeated). */

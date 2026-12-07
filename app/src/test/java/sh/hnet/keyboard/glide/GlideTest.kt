@@ -90,4 +90,46 @@ class GlideTest {
         assertEquals("qwerty", suggester.glide(glide("qwerty", keys), null, SuggestOptions()).first())
         assertTrue("qwerty" !in suggester.glide(glide("qwerty", keys), null, SuggestOptions(learned = false)))
     }
+
+    @Test
+    fun `the glide's end tells words apart that differ in their last key only (owner - hello came out help)`() {
+        val keys = GlideKeys.of(Fixtures.layout("qwerty_us"))
+        val suggester = Suggester(listOf(Source("en", dictionary("src/main/assets/dictionaries/main_en_US.dict"), Proximity.NONE)), Locale.US, glideKeys = keys)
+        val random = Random(3)
+        val misses = ArrayList<String>()
+        for (word in listOf("hello", "help", "were", "wet", "good", "look", "lock", "need", "nest", "small", "smart")) {
+            repeat(20) {
+                val found = suggester.glide(glide(word, keys, random, 0.3f), null, SuggestOptions())
+                if (found.firstOrNull() != word) misses += "$word→${found.firstOrNull()}"
+            }
+        }
+        assertTrue("$misses", misses.size <= 24)
+    }
+
+    @Test
+    fun `a glide from Shift starts its word at any letter it passes (owner - it always started at z or a)`() {
+        val keys = GlideKeys.of(Fixtures.layout("qwerty_us"))
+        val suggester = Suggester(listOf(Source("en", dictionary("src/main/assets/dictionaries/main_en_US.dict"), Proximity.NONE)), Locale.US, glideKeys = keys)
+        val z = keys.centers.getValue('z'.code)
+        val shift = GlidePoint(z.x - 1.25f, z.y)
+        val misses = ArrayList<String>()
+        for (word in listOf("hello", "monday", "thanks", "you", "paris", "london", "john")) {
+            val body = glide(word, keys)
+            // From Shift along the bottom row and up to the word's first key, then the word
+            val lead = GlideDecoder.resample(listOf(shift, body.first()), 20)
+            val found = suggester.glide(lead + body, null, SuggestOptions(), freeStart = true)
+            if (found.firstOrNull()?.lowercase() != word) misses += "$word→$found"
+        }
+        assertTrue("$misses", misses.size <= 1)
+    }
+
+    @Test
+    fun `a glide turning a key further is the word turning there (owner - Krakow always came out krajow)`() {
+        val keys = GlideKeys.of(Fixtures.layout("qwerty_pl"))
+        val suggester = Suggester(listOf(Source("pl", dictionary("src/main/assets/dictionaries/main_pl.dict"), Proximity.NONE)), Locale.forLanguageTag("pl"), glideKeys = keys)
+        val random = Random(5)
+        var hits = 0
+        repeat(30) { if (suggester.glide(glide("kraków", keys, random, 0.2f), null, SuggestOptions()).firstOrNull() == "Kraków") hits++ }
+        assertTrue("$hits of 30", hits >= 25)
+    }
 }

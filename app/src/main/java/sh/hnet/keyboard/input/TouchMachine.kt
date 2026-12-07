@@ -24,6 +24,8 @@ data class TouchConfig(
     val deadZone: Float,
     val slideThreshold: Float,
     val cancelBelow: Float,
+    /** Glide typing where it can be (SPEC §8: on, a dictionary, the letters): a letter or Shift moved [slideThreshold] before the long-press delay is a glide. */
+    val glide: Boolean = false,
 )
 
 /** What the keyboard does in answer to touches; the machine itself types nothing. */
@@ -78,6 +80,18 @@ sealed interface TouchEffect {
 
     /** The slide's finger came up: back to the letters. */
     data object SlideEnded : TouchEffect
+
+    /** A glide began (SPEC §8): its path so far, [fromShift] where it started on Shift (the word gets its capital, §8.5). */
+    data class GlideStarted(val points: List<Pair<Float, Float>>, val time: Long, val fromShift: Boolean) : TouchEffect
+
+    /** The glide's finger moved to [x], [y] at [time]. */
+    data class GlideMoved(val x: Float, val y: Float, val time: Long) : TouchEffect
+
+    /** The glide's finger lifted: its whole path, for the decoder. */
+    data class GlideEnded(val points: List<Pair<Float, Float>>) : TouchEffect
+
+    /** The glide was dropped (the field went away): nothing typed. */
+    data object GlideCanceled : TouchEffect
 }
 
 /**
@@ -86,7 +100,7 @@ sealed interface TouchEffect {
  * Times are the events' own (milliseconds); the keyboard calls [tick] at [nextDeadline] for long presses and repeats. Each call returns the effects in order.
  */
 class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
-    private enum class Mode { PRESS, POPUP, TRACKPAD, SELECTING, SLIDE, DONE }
+    private enum class Mode { PRESS, POPUP, TRACKPAD, SELECTING, SLIDE, GLIDE, DONE }
 
     private class Pointer(var box: KeyBox?, var x: Float, var y: Float, val downTime: Long, var mode: Mode) {
         var startX = x
@@ -102,12 +116,21 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
 
         /** The `?123` key a symbol slide started from, until the finger leaves its place. */
         var slideFrom: KeyBox? = null
+
+        /** A glide's path. */
+        val path = ArrayList<Pair<Float, Float>>()
+
+        /** Shift held while another finger came down: a modifier for that finger's keys, no glide of its own (review: a thumb's drift turned it into one). */
+        var chorded = false
     }
 
     private val pointers = LinkedHashMap<Long, Pointer>()
 
     /** Some finger is down. */
     val active: Boolean get() = pointers.isNotEmpty()
+
+    /** A glide is on: no key previews, the trail drawn (SPEC §8.2, §8.5). */
+    val gliding: Boolean get() = pointers.values.any { it.mode == Mode.GLIDE }
 
     /** The trackpad is on: the keys lose their labels (SPEC §9.2). */
     val trackpad: Boolean get() = pointers.values.any { it.mode == Mode.TRACKPAD }
@@ -117,14 +140,15 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
 
     fun down(id: Long, x: Float, y: Float, time: Long): List<TouchEffect> {
         val effects = mutableListOf<TouchEffect>()
+        for (other in pointers.values) if (other.box?.key?.kind == KeyKind.SHIFT) other.chorded = true
         // A finger on the trackpad: the new one selects (SPEC §9.2)
         if (pointers.values.any { it.mode == Mode.TRACKPAD }) {
             pointers[id] = Pointer(null, x, y, time, Mode.SELECTING)
             effects += TouchEffect.TrackpadSelecting
             return effects
         }
-        // A popup open: the other fingers wait until it's done
-        if (pointers.values.any { it.mode == Mode.POPUP }) {
+        // A popup open or a glide on: the other fingers wait until it's done
+        if (pointers.values.any { it.mode == Mode.POPUP || it.mode == Mode.GLIDE }) {
             pointers[id] = Pointer(null, x, y, time, Mode.DONE)
             return effects
         }
@@ -146,6 +170,8 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
         pointers[id] = pointer
         box ?: return effects
         effects += TouchEffect.Pressed(box)
+        // A glide's path from the finger's first point: the decoder needs all of it (the moves before it turned into a glide too)
+        if (config.glide && glidesFrom(box)) pointer.path += x to y
         pointer.deadline = when {
             box.key.kind == KeyKind.SHIFT -> {
                 effects += TouchEffect.ShiftDown(time)
@@ -169,9 +195,29 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
             Mode.TRACKPAD -> effects += TouchEffect.TrackpadMoved(dx, dy, time)
             Mode.POPUP -> select(pointer, effects)
             Mode.SLIDE -> follow(pointer, effects)
+            Mode.GLIDE -> {
+                pointer.path += x to y
+                effects += TouchEffect.GlideMoved(x, y, time)
+            }
             Mode.PRESS -> {
                 val box = pointer.box ?: return effects
                 val traveled = hypot(x - pointer.startX, y - pointer.startY)
+                if (pointer.path.isNotEmpty()) pointer.path += x to y
+                // Half a pitch before the long-press delay (the popup would have opened, and from then movement only selects in it): a glide (SPEC §8.5), from a letter or Shift
+                // One glide at a time; Shift held for another finger's keys never glides (review)
+                if (config.glide && traveled > config.slideThreshold && glidesFrom(box) && !(box.key.kind == KeyKind.SHIFT && pointer.chorded) &&
+                    pointers.values.none { it !== pointer && (it.mode == Mode.GLIDE || (it.mode == Mode.PRESS && it.box?.key?.kind == KeyKind.CHAR)) }
+                ) {
+                    val fromShift = box.key.kind == KeyKind.SHIFT
+                    // Shift held for the glide's capital, not a tap (it's no longer held)
+                    if (fromShift) effects += TouchEffect.ShiftCanceled
+                    effects += TouchEffect.Released(box)
+                    pointer.mode = Mode.GLIDE
+                    pointer.deadline = null
+                    pointer.box = null
+                    effects += TouchEffect.GlideStarted(pointer.path.toList(), time, fromShift)
+                    return effects
+                }
                 when (box.key.kind) {
                     KeyKind.SPACE -> if (abs(x - pointer.startX) > config.slop && box.key.popup.isEmpty) {
                         // A drag along the space bar starts the trackpad at once (SPEC §9.2)
@@ -189,7 +235,7 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                         pointer.deadline = null
                     }
                     KeyKind.CHAR -> if (pointer.sliding || traveled > config.slideThreshold) {
-                        // The press follows the finger to the key it's on (no glide yet: Stage 4 turns this into glide typing)
+                        // Without glide typing (off, no dictionary, the symbols), the press follows the finger to the key it's on
                         pointer.sliding = true
                         val under = host.hit(x, y)?.takeIf { it.key.kind == KeyKind.CHAR }
                         if (under != null && under.key.id != box.key.id) {
@@ -251,6 +297,7 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                 effects += TouchEffect.TrackpadEnded
                 if (box != null) effects += TouchEffect.Released(box)
             }
+            Mode.GLIDE -> effects += TouchEffect.GlideEnded(pointer.path.toList())
             Mode.SLIDE -> {
                 if (box != null) {
                     if (box.key.kind == KeyKind.CHAR) effects += TouchEffect.Type(box, box.key.text)
@@ -310,6 +357,7 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                 Mode.POPUP -> effects += TouchEffect.PopupClosed
                 Mode.TRACKPAD -> effects += TouchEffect.TrackpadEnded
                 Mode.SLIDE -> effects += TouchEffect.SlideEnded
+                Mode.GLIDE -> effects += TouchEffect.GlideCanceled
                 else -> Unit
             }
             pointer.box?.takeIf { pointer.mode != Mode.DONE }?.let { box ->
@@ -345,6 +393,13 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
             pointer.selected = cell
             effects += TouchEffect.PopupSelected(cell)
         }
+    }
+
+    /** A glide starts on a letter or Shift only (review: a period, a comma, @ or a digit moved a little stays that key, the press following the finger). */
+    private fun glidesFrom(box: KeyBox): Boolean {
+        if (box.key.kind == KeyKind.SHIFT) return true
+        val text = box.key.text
+        return box.key.kind == KeyKind.CHAR && text.codePointCount(0, text.length) == 1 && Character.isLetter(text.codePointAt(0))
     }
 
     /** The symbol slide's finger on the symbols: the key under it is the one pressed (SPEC §9.3). */

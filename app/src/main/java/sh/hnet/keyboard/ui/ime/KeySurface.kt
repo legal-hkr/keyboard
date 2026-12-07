@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -38,13 +39,19 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -77,6 +84,8 @@ import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.ime.Measures
 import sh.hnet.keyboard.ime.OpenPopup
 import sh.hnet.keyboard.ime.Preview
+import sh.hnet.keyboard.ime.TRAIL_MS
+import sh.hnet.keyboard.ime.TrailPoint
 import sh.hnet.keyboard.input.Action
 import sh.hnet.keyboard.input.Privacy
 import sh.hnet.keyboard.input.ShiftMode
@@ -203,10 +212,59 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
             }
         }
         controller.sideColumn?.let { SideButtons(controller, it, Modifier.dimmed(dim)) }
+        GlideTrail(controller)
         Overlays(controller, measures, geometry.width)
     }
     Ticker(controller)
 }
+
+/**
+ * The glide's trail over the keys (SPEC §8.2): `primary` at 60%, 12 dp under the finger narrowing to 4 dp and to nothing at its tail, the last 250 ms of the path; on the lift the whole trail narrows away on the fast effects spring.
+ */
+@Composable
+private fun GlideTrail(controller: KeyboardController) {
+    val trail = controller.glideTrail
+    // The last trail, kept to narrow away after the lift
+    var last by remember { mutableStateOf<List<TrailPoint>>(emptyList()) }
+    // Now, every frame while gliding: a finger standing still lets its trail shorten too (review)
+    var now by remember { mutableLongStateOf(0L) }
+    val gliding = trail.isNotEmpty()
+    LaunchedEffect(gliding) {
+        while (gliding) withFrameMillis { now = SystemClock.uptimeMillis() }
+    }
+    val width by animateFloatAsState(if (trail.isEmpty()) 0f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "trail")
+    if (trail.isNotEmpty()) last = trail
+    val shown = trail.ifEmpty { last }
+    if (shown.size < 2 || width == 0f) return
+    val color = MaterialTheme.colorScheme.primary
+    val density = LocalDensity.current
+    val head = with(density) { TRAIL_HEAD.toPx() }
+    val middle = with(density) { TRAIL_MIDDLE.toPx() }
+    // Drawn whole, then see-through as one (owner, 8 Dec 2026): the segments' round ends overlapping don't show darker
+    Canvas(
+        Modifier.fillMaxSize().graphicsLayer {
+            alpha = TRAIL_ALPHA
+            compositingStrategy = CompositingStrategy.Offscreen
+        },
+    ) {
+        // Now while gliding, the lift's frame after it (the last points' time would make a still finger's faded trail young again; review)
+        val newest = maxOf(shown.last().time, now)
+        for (i in 1 until shown.size) {
+            val a = shown[i - 1]
+            val b = shown[i]
+            val age = ((newest - b.time).toFloat() / TRAIL_MS).coerceIn(0f, 1f)
+            // Its full width at the finger, a third at 80% of its time, nothing at its end
+            val stroke = if (age < 0.8f) head + (middle - head) * (age / 0.8f) else middle * (1f - (age - 0.8f) / 0.2f)
+            // Nothing at all past its end (a width of 0 draws a hairline; review)
+            if (stroke * width > 0f) drawLine(color, Offset(a.x, a.y), Offset(b.x, b.y), strokeWidth = stroke * width, cap = StrokeCap.Round)
+        }
+    }
+}
+
+// Owner, 8 Dec 2026: much thicker and see-through (SPEC §8.2: 6 and 2 dp, opaque)
+private val TRAIL_HEAD = 12.dp
+private val TRAIL_MIDDLE = 4.dp
+private const val TRAIL_ALPHA = 0.6f
 
 /** The key preview and the popup over the keys: their own scope, so a key's press doesn't compose the whole keys area again (review). */
 @Composable

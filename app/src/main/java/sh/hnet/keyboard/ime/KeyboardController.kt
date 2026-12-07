@@ -16,6 +16,8 @@ import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.emoji.Emoji
 import sh.hnet.keyboard.emoji.EmojiSet
 import sh.hnet.keyboard.emoji.SkinTone
+import sh.hnet.keyboard.glide.GlideKeys
+import sh.hnet.keyboard.glide.GlidePoint
 import sh.hnet.keyboard.input.Action
 import sh.hnet.keyboard.input.CursorSteps
 import sh.hnet.keyboard.input.Field
@@ -115,6 +117,9 @@ class KeyboardController(
     /** Now, in the touch events' time base (`SystemClock.uptimeMillis`). */
     private val clock: () -> Long,
 ) : TouchHost {
+    /** Set once every property is: the touch configuration asked while constructing reads no glide state yet. */
+    private var constructed = false
+
     var keyboard by mutableStateOf(keyboard)
         private set
 
@@ -322,6 +327,45 @@ class KeyboardController(
     /** Runs a suggestion request and hands its result back on this controller's thread: the keyboard computes off the main thread, the tests at once. */
     var schedule: (compute: () -> Suggestions, deliver: (Suggestions) -> Unit) -> Unit = { compute, deliver -> deliver(compute()) }
 
+    /** A glide's decoding off the main thread (the service's; a glide is never overtaken by a suggestions' request). */
+    var scheduleGlide: (compute: () -> List<String>, deliver: (List<String>) -> Unit) -> Unit = { compute, deliver -> deliver(compute()) }
+
+    /** The glide's trail while the finger moves (SPEC §8.2): its points in the keys area with their times; empty otherwise. */
+    var glideTrail: List<TrailPoint> by mutableStateOf(emptyList())
+        private set
+
+    /** A glide began on Shift (its word gets the capital; Caps lock all of them) or at a capital Shift showed. */
+    private var glideCapitals: ShiftMode = ShiftMode.OFF
+
+    /** The glide began on Shift: its word starts at any letter it passes (owner, 8 Dec 2026: it always started at the z or a passed first). */
+    private var glideFromShift = false
+
+    /**
+     * A glide ended, waiting for its word: its points in [keys]' units (the keys as they were under it: a panel opened since doesn't change them; review), [put] the glides' words put in when it began (one put in since: a capital from the sentence's start is read again; review: two quick glides both took it), [at] the edits when it ended.
+     */
+    private class PendingGlide(val points: List<GlidePoint>, val keys: GlideKeys, val fromShift: Boolean, val capitals: ShiftMode, val put: Long, val at: Long)
+
+    /** The glides' words put in so far. */
+    private var glidesPut = 0L
+
+    /** [glidesPut] when the glide on now began. */
+    private var glideBeganAt = 0L
+
+    /** The glides ended and not decoded yet, decoded one after another: each reads the word before once the last one's is in (review). */
+    private val glideQueue = ArrayDeque<PendingGlide>()
+
+    /** A glide is being decoded. */
+    private var decoding = false
+
+    /** The word the last glide put in (and the space before it), while it's right before the cursor: Delete takes it whole (SPEC §8.4). */
+    private var glided: String? = null
+
+    /** Moves at every edit and field change: a glide decoded meanwhile is dropped (review: it went in after a letter typed since, or into another field). */
+    private var edits = 0L
+
+    /** Glide typing here (SPEC §8): the setting, the letters (not the emoji search), a field that composes words with a dictionary of the keyboard's language (a language without one has none, §3.12). */
+    private val glides: Boolean get() = constructed && settings.glide && panel == PanelKind.LETTERS && emojiQuery == null && this.field.composes && suggesterFor(keyboard)?.corrects == true
+
     /** The user's words, where the keyboard learns (SPEC §6.4); null until they're read (after the first unlock). Set by the keyboard service. */
     var userWords: UserWords? = null
 
@@ -374,7 +418,11 @@ class KeyboardController(
 
     // Input
 
-    fun down(id: Long, x: Float, y: Float, time: Long) = apply(machine.down(id, x, y, time))
+    fun down(id: Long, x: Float, y: Float, time: Long) {
+        // Glide typing as it is now: a dictionary may have come since the keys were built (the unlock, an added file; review)
+        if (!machine.active) glides.let { if (it != machine.config.glide) machine.config = machine.config.copy(glide = it) }
+        apply(machine.down(id, x, y, time))
+    }
 
     fun move(id: Long, x: Float, y: Float, time: Long) = apply(machine.move(id, x, y, time))
 
@@ -389,6 +437,8 @@ class KeyboardController(
 
     /** A field got the keyboard (SPEC §5): its keypad or the letters, Shift as its text asks. The same field restarted by its app keeps the panel, Shift and the gesture (review: Caps lock and the symbols were lost on every restart). */
     fun start(field: Field, selectionStart: Int, selectionEnd: Int, restarting: Boolean = false) {
+        edits++
+        glided = null
         // A field (re)started: whatever was composing is its app's now, and no report is one of the last field's edits
         expected.clear()
         pendingUse = null
@@ -439,6 +489,8 @@ class KeyboardController(
 
     /** The field went away or the keyboard hid (SPEC §20): every gesture dropped, nothing typed. */
     fun finish() {
+        edits++
+        glided = null
         apply(machine.cancel())
         preview = null
         finishWord()
@@ -478,6 +530,8 @@ class KeyboardController(
         // The cursor moved elsewhere: the word being typed stays as it is, the undo offer goes, the predictions are for the new place
         finishWord()
         undo = null
+        glided = null
+        edits++
         autoSpace = false
         removing = null
         // The cursor moved elsewhere: a space typed there is not a double space (review)
@@ -564,6 +618,9 @@ class KeyboardController(
 
     private fun switchTo(chosen: Keyboard, notify: Boolean) {
         if (chosen == keyboard) return
+        // A glide's word waiting was the other language's (review)
+        edits++
+        glided = null
         keyboard = chosen
         // A space before the switch and one after it are not a double space (review)
         lastSpace = null
@@ -696,6 +753,9 @@ class KeyboardController(
             }
             // No trackpad in the emoji search: the field's cursor isn't what's being typed (review)
             TouchEffect.TrackpadStarted -> if (emojiQuery == null) {
+                // The cursor moves: a glide's word waiting goes nowhere, Delete takes a character (review)
+                edits++
+                glided = null
                 finishWord()
                 undo = null
                 autoSpace = false
@@ -725,6 +785,29 @@ class KeyboardController(
             }
             TouchEffect.SlideStarted -> showPanel(PanelKind.SYMBOLS)
             TouchEffect.SlideEnded -> showPanel(PanelKind.LETTERS)
+            is TouchEffect.GlideStarted -> {
+                preview = null
+                // Shift held by another finger: its release is no tap (review)
+                shift.usedWhileHeld()
+                // The capital as Shift has it now, or Shift itself where the glide began on it (SPEC §8.5)
+                glideCapitals = when {
+                    shift.mode == ShiftMode.LOCKED -> ShiftMode.LOCKED
+                    effect.fromShift || shift.upper -> ShiftMode.ONCE
+                    else -> ShiftMode.OFF
+                }
+                // The moves before it turned into a glide spread over the moment before (they came within the long-press delay), so the trail narrows from its start too (review)
+                val count = effect.points.size
+                glideFromShift = effect.fromShift
+                glideBeganAt = glidesPut
+                glideTrail = effect.points.mapIndexed { i, (x, y) -> TrailPoint(x, y, effect.time - (count - 1 - i) * GLIDE_START_STEP_MS) }
+            }
+            is TouchEffect.GlideMoved -> glideTrail = (glideTrail + TrailPoint(effect.x, effect.y, effect.time)).dropWhile { effect.time - it.time > TRAIL_MS }
+            is TouchEffect.GlideEnded -> {
+                glideTrail = emptyList()
+                pendingGlide(effect.points)?.let { glideQueue.addLast(it) }
+                nextGlide()
+            }
+            TouchEffect.GlideCanceled -> glideTrail = emptyList()
         }
     }
 
@@ -742,6 +825,9 @@ class KeyboardController(
     }
 
     private fun typeText(typed: String, word: Boolean = true) {
+        val afterGlide = glided != null
+        glided = null
+        edits++
         // A letter typed: the fresh copy isn't offered again (owner, 7 Dec 2026)
         freshCopy = null
         undo = null
@@ -750,6 +836,8 @@ class KeyboardController(
         clearPredictions()
         val picked = autoSpace
         autoSpace = false
+        // A letter or a digit tapped right after a glide is a word of its own (owner, 8 Dec 2026: "i" joined the glided word), an en or em dash stands apart (owner, 8 Dec 2026); other punctuation stays on it
+        if (afterGlide && word && !field.url && !field.email && (typed.first().isLetterOrDigit() || typed in SPACED_DASHES) && target.before(1)?.lastOrNull()?.isLetterOrDigit() == true) write(" ")
         if (word && composes(typed)) {
             composing += typed
             target.compose(composing)
@@ -969,6 +1057,8 @@ class KeyboardController(
 
     /** A clip tapped (SPEC §13.1): pasted where the cursor is (the word being typed ends first), the panel staying for more. */
     fun pasteClip(text: String) {
+        edits++
+        glided = null
         // Pasted: the same text isn't offered fresh again (review)
         if (freshCopy?.text == text) freshCopy = null
         feedback.keyDown()
@@ -1034,6 +1124,8 @@ class KeyboardController(
 
     /** The search pill tapped (SPEC §12.3): the letters back, typing into an empty query; the word being typed in the field ends first. */
     fun startEmojiSearch() {
+        edits++
+        glided = null
         if (machine.active) apply(machine.cancel())
         finishWord()
         clearPredictions()
@@ -1140,6 +1232,8 @@ class KeyboardController(
             setQuery("$query ")
             return
         }
+        edits++
+        glided = null
         undo = null
         val now = clock()
         // The space a picked suggestion put in is this one (review: two spaces); a second space after it gives the period as usual
@@ -1179,11 +1273,101 @@ class KeyboardController(
         updatePredictions()
     }
 
+    /** A glide just ended as it waits: its points in the keys' units, the keys as they are now (null: no letters' keys placed). */
+    private fun pendingGlide(points: List<Pair<Float, Float>>): PendingGlide? {
+        val boxes = geometry?.keys ?: return null
+        val unit = boxes.filter { it.key.kind == KeyKind.CHAR }.minOfOrNull { it.touch.width }?.takeIf { it > 0f } ?: return null
+        return PendingGlide(points.map { (x, y) -> GlidePoint(x / unit, y / unit) }, GlideKeys.of(boxes, unit), glideFromShift, glideCapitals, glideBeganAt, edits)
+    }
+
+    /** The next glide waiting decoded, unless one is being decoded; one that ended before an edit is dropped (only it: those after the edit stay; review). */
+    private fun nextGlide() {
+        while (!decoding) {
+            val glide = glideQueue.removeFirstOrNull() ?: return
+            if (glide.at == edits) decodeGlide(glide)
+        }
+    }
+
+    /** A glide's path decoded off the main thread and its word put in (SPEC §8.4). */
+    private fun decodeGlide(pending: PendingGlide) {
+        val suggester = suggesterFor(keyboard) ?: return
+        val options = suggestOptions() ?: return
+        // The word before: the field's, as the typing's suggestions read it (the word being typed is finished first); none where the app gives no text (review: "null")
+        val context = textBefore(composing)?.let { lastWordOf(it + composing + " ") }
+        val previous = previousWords(" ")
+        // Another glide's word put in since this one began: the capital as Shift has it now (Shift and Caps lock as they were)
+        val capitals = if (pending.put != glidesPut && pending.capitals == ShiftMode.ONCE && !pending.fromShift) (if (shift.upper) ShiftMode.ONCE else ShiftMode.OFF) else pending.capitals
+        val at = pending.at
+        decoding = true
+        scheduleGlide({ suggester.glide(pending.points, context, options, previous, keys = pending.keys, freeStart = pending.fromShift) }) { words ->
+            decoding = false
+            // Nothing happened since: the same field, still composing words, no edit
+            if (at == edits && this.field.composes && emojiQuery == null) words.firstOrNull()?.let { putGlided(it, capitals) }
+            nextGlide()
+        }
+    }
+
+    /** The glide's word put in where the cursor is (SPEC §8.4): the word being typed finished as typed, a space before it after a letter or a digit, the capitals the glide began with. */
+    private fun putGlided(word: String, capitals: ShiftMode) {
+        undo = null
+        autoSpace = false
+        lastSpace = null
+        toolsShown = false
+        freshCopy = null
+        clearPredictions()
+        val cased = when (capitals) {
+            ShiftMode.LOCKED -> word.uppercase(keyboard.locale)
+            // A word with capitals of its own inside keeps them ("iPhone", not "IPhone"; review)
+            ShiftMode.ONCE -> if (word.drop(1).any { it.isUpperCase() }) word else word.replaceFirstChar { it.titlecase(keyboard.locale) }
+            ShiftMode.OFF -> word
+        }
+        var text = cased
+        target.batch {
+            // The word being typed ended as typed: learned and paired as at a space (review)
+            if (composing.isNotEmpty()) endWordOnly(autocorrect = false)
+            if (spaceBeforeGlide(target.before(2)?.toString().orEmpty())) text = " $cased"
+            write(text)
+        }
+        glided = text
+        glidesPut++
+        shift.typed()
+        updateCapitals()
+    }
+
+    /**
+     * A glide's word after [before] (the field's last characters) gets a space first: after anything but a space, an opening bracket or quote, a hyphen after a word, or a character that joins what follows (owner, 8 Dec 2026: after , ? ! . and the dashes too, not only after a letter or digit). A quote opens after a space or at the start.
+     */
+    private fun spaceBeforeGlide(before: String): Boolean {
+        // No spaces put into an address (review: "john. smith")
+        if (field.url || field.email) return false
+        val last = before.lastOrNull() ?: return false
+        if (last.isWhitespace() || last in GLIDE_JOINS) return false
+        if (last in QUOTES) return before.length > 1 && !before[before.length - 2].isWhitespace() && before[before.length - 2] !in GLIDE_JOINS
+        // A hyphen after a word joins ("biało-czerwony"); one after a space is a dash typed so ("to - jak") (owner, 8 Dec 2026)
+        if (last == '-') return before.length < 2 || before[before.length - 2].isWhitespace()
+        return true
+    }
+
     /** Delete (SPEC §3.10): the selection, else the last character as people see it; Android's Delete key where the app gives no text. */
     private fun deleteCharacter() {
         emojiQuery?.let { query ->
             setQuery(query.dropLast(TextRules.lastGraphemeLength(query).coerceAtLeast(if (query.isEmpty()) 0 else 1)))
             return
+        }
+        edits++
+        // Right after a glide: its word goes whole, with the space put before it (SPEC §8.4)
+        glided?.let { word ->
+            glided = null
+            if (composing.isEmpty() && !hasSelection && target.before(word.length)?.toString() == word) {
+                target.deleteBefore(word.length)
+                advance(-word.length)
+                lastSpace = null
+                autoSpace = false
+                removing = null
+                updateCapitals()
+                updatePredictions()
+                return
+            }
         }
         lastSpace = null
         autoSpace = false
@@ -1275,6 +1459,8 @@ class KeyboardController(
 
     /** The strip's slot tapped (SPEC §6.2): its word in place of the one being typed, and a space; the typed word kept (left slot) isn't corrected again here; the undo offer (left slot) puts the typed word back. */
     fun pick(slot: Suggestion) {
+        edits++
+        glided = null
         if (undo?.let { slot.kind == Suggestion.Kind.TYPED && slot.word == it.original } == true) {
             revert()
             updateCapitals()
@@ -1661,6 +1847,8 @@ class KeyboardController(
 
     /** The action key (SPEC §3.7): the field's action, or a new line. */
     private fun action() {
+        edits++
+        glided = null
         // Searching: the first result typed, as Enter in a search (owner, 7 Dec 2026); nothing without one
         if (emojiQuery != null) {
             emojiResults.firstOrNull()?.let { putEmoji(it.inTone(settings.emojiTone)) }
@@ -1902,6 +2090,7 @@ class KeyboardController(
             deadZone = measures?.deadZone ?: 0f,
             slideThreshold = slideThreshold(),
             cancelBelow = measures?.popup?.cellHeight ?: 0f,
+            glide = glides,
         )
     }
 
@@ -1909,6 +2098,11 @@ class KeyboardController(
     private fun slideThreshold(): Float {
         val cell = geometry?.keys?.filter { it.key.kind == KeyKind.CHAR }?.minOfOrNull { it.touch.width } ?: return 0f
         return cell / 2
+    }
+
+    init {
+        constructed = true
+        machine.config = touchConfig()
     }
 
     companion object {
@@ -1955,6 +2149,24 @@ data class EmojiTones(val choices: List<String>, val area: Box, val selected: In
 
 /** A text copied at [time] (the wall clock: the touches' uptime stops in deep sleep, so a copy stayed for hours; review), offered for a minute (SPEC §7.3). */
 data class FreshCopy(val text: String, val sensitive: Boolean, val time: Long)
+
+/** A point of the glide's trail: where, when (the touches' clock). */
+data class TrailPoint(val x: Float, val y: Float, val time: Long)
+
+/** No space between these and a glide's word: opening brackets and marks, and what joins what follows. */
+private const val GLIDE_JOINS = "([{„‚¿¡/@#_"
+
+/** Dashes typed right after a glided word get a space before them: they stand between spaces; the minus sign too, held on the hyphen beside them (owner's test, 8 Dec 2026: "pauzy− jest"). */
+private val SPACED_DASHES = setOf("–", "—", "−")
+
+/** Quotes, opening or closing by what's before them (« and » open in one language and close in another; review: German »Hallo«). */
+private const val QUOTES = "\"'“”‘’«»‹›"
+
+/** SPEC §8.2: the trail covers the last 250 ms of the path. */
+const val TRAIL_MS = 250L
+
+/** The time between two of a glide's first points, before it was a glide. */
+private const val GLIDE_START_STEP_MS = 15L
 
 /** SPEC §7.3: a copy is fresh for 60 s. */
 const val FRESH_COPY_MS = 60_000L

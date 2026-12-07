@@ -52,6 +52,12 @@ class Shift {
         lastTap = if (mode == ShiftMode.LOCKED) Long.MIN_VALUE / 2 else time
     }
 
+    /** A glide began while Shift was held by another finger: its release is no tap (review); Once stays for the glide's word. */
+    fun usedWhileHeld() {
+        if (held) typedWhileHeld = true
+        lastTap = Long.MIN_VALUE / 2
+    }
+
     /** A character was typed: Once is used up (also by a symbol or a digit); while Shift is held the release will turn it off. A double tap needs two Shift taps with nothing typed between them (review: Shift, a letter, Shift locked). */
     fun typed() {
         if (held) typedWhileHeld = true

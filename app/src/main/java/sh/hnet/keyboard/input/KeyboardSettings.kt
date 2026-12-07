@@ -55,6 +55,8 @@ data class KeyboardSettings(
     val emojiKey: Boolean = true,
     /** The skin tone of every emoji that has tones (owner, 7 Dec 2026: one for all; SPEC §12.2 had one per emoji), chosen by a long press in the emoji panel. */
     val emojiTone: SkinTone = SkinTone.NONE,
+    /** Glide typing (SPEC §8.1: on); its page comes with 4c. */
+    val glide: Boolean = true,
     /** The clipboard history (SPEC §13.2: on); off, nothing new is kept and the panel says so (Settings' Clear history removes what was). */
     val clipboardHistory: Boolean = true,
     /** How long a recent clip is kept (SPEC §13.2: 1 hour). */

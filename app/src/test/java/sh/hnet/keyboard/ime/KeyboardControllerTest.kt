@@ -1860,4 +1860,140 @@ class KeyboardControllerTest {
         assertEquals(null, controller.emojiQuery)
         assertEquals(null, controller.freshCopy)
     }
+
+    /** A glide over [word]'s keys: down on its first, through each key's center in steps, up on its last. */
+    private fun glideOver(word: String, beforeLift: () -> Unit = {}) {
+        val id = ++pointer
+        val centers = word.map { c -> box(c.toString()).touch.let { it.centerX to it.centerY } }
+        controller.down(id, centers.first().first, centers.first().second, now)
+        for (i in 1 until centers.size) {
+            val (ax, ay) = centers[i - 1]
+            val (bx, by) = centers[i]
+            for (step in 1..6) {
+                now += 10
+                controller.move(id, ax + (bx - ax) * step / 6, ay + (by - ay) * step / 6, now)
+            }
+        }
+        beforeLift()
+        now += 10
+        controller.up(id, now)
+        now += 100
+    }
+
+    @Test
+    fun `a glide puts its word in, a space before it after a letter, Delete takes it whole (SPEC 8-4)`() {
+        val dictionary = sh.hnet.keyboard.dictionary.BinaryDictionary.read(java.nio.ByteBuffer.wrap(java.io.File("src/test/resources/pairs_en.dict").readBytes()))
+        val source = sh.hnet.keyboard.suggest.Source("en", dictionary, sh.hnet.keyboard.suggest.Proximity.of(Fixtures.layout("qwerty_us")))
+        val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(source), java.util.Locale.US, words, pairs, sh.hnet.keyboard.glide.GlideKeys.of(Fixtures.layout("qwerty_us")))
+        controller.suggesterFor = { suggester }
+        controller.userWords = words
+        controller.userPairs = pairs
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+        type("she ")
+        glideOver("lets")
+        assertEquals("she lets", field.text.toString())
+        tap(box(KeyKind.DELETE))
+        assertEquals("she ", field.text.toString())
+        // After a letter: a space first; the word before decides between the same path's words
+        type("so")
+        glideOver("lets")
+        assertEquals("she so let's", field.text.toString())
+        tap(box(KeyKind.DELETE))
+        assertEquals("she so", field.text.toString())
+        // A word decoded after a letter typed meanwhile is dropped (review: it went in after the letter)
+        var later: (() -> Unit)? = null
+        controller.scheduleGlide = { compute, deliver -> later = { deliver(compute()) } }
+        glideOver("go")
+        type("x")
+        later?.invoke()
+        assertEquals("she sox", field.text.toString())
+        tap(box(KeyKind.DELETE))
+        controller.scheduleGlide = { compute, deliver -> deliver(compute()) }
+        // Glide typing off: the press follows the finger, a letter is typed
+        controller.update(controller.settings.copy(glide = false))
+        glideOver("go")
+        assertEquals("she soo", field.text.toString())
+        // A letter tapped right after a glide is a word of its own, punctuation stays on it (owner, 8 Dec 2026)
+        controller.update(controller.settings.copy(glide = true))
+        // ("soo" corrected at the space)
+        type(" ")
+        glideOver("go")
+        type("i")
+        assertEquals("she so go i", field.text.toString())
+        glideOver("go")
+        tap(box("."))
+        assertEquals("she so go i go.", field.text.toString())
+        // After punctuation the glide's word gets its space too, after an opening bracket none (owner, 8 Dec 2026)
+        glideOver("go")
+        assertEquals("she so go i go. go", field.text.toString())
+        // A new field's text ending with an opening bracket (the app's own text)
+        field.text.append(" (")
+        field.start = field.text.length
+        field.end = field.start
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("go")
+        assertEquals("she so go i go. go (go", field.text.toString())
+        // An en dash right after a glided word stands apart, the next glide after it too (owner, 8 Dec 2026)
+        tap(box(KeyKind.SYMBOLS))
+        tap(box(KeyKind.SYMBOLS_MORE))
+        tap(controller.geometry!!.keys.first { it.key.text == "–" })
+        tap(box(KeyKind.LETTERS))
+        glideOver("go")
+        assertEquals("she so go i go. go (go – go", field.text.toString())
+        // A hyphen after a glided word joins the next one; after a space it's a dash (owner, 8 Dec 2026)
+        tap(box(KeyKind.SYMBOLS))
+        tap(box("-"))
+        tap(box(KeyKind.LETTERS))
+        glideOver("go")
+        assertEquals("she so go i go. go (go – go-go", field.text.toString())
+        type(" ")
+        tap(box(KeyKind.SYMBOLS))
+        tap(box("-"))
+        tap(box(KeyKind.LETTERS))
+        glideOver("go")
+        assertTrue(field.text.toString(), field.text.endsWith(" - go"))
+    }
+
+    @Test
+    fun `two glides in a row at a sentence's start, the second decoded after the first's word is in, take one capital (review)`() {
+        val dictionary = sh.hnet.keyboard.dictionary.BinaryDictionary.read(java.nio.ByteBuffer.wrap(java.io.File("src/test/resources/pairs_en.dict").readBytes()))
+        val source = sh.hnet.keyboard.suggest.Source("en", dictionary, sh.hnet.keyboard.suggest.Proximity.of(Fixtures.layout("qwerty_us")))
+        val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(source), java.util.Locale.US, words, pairs, sh.hnet.keyboard.glide.GlideKeys.of(Fixtures.layout("qwerty_us")))
+        controller.suggesterFor = { suggester }
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val waiting = ArrayDeque<() -> Unit>()
+        controller.scheduleGlide = { compute, deliver -> waiting.addLast { deliver(compute()) } }
+        glideOver("she")
+        glideOver("lets")
+        // One decoding at a time
+        assertEquals(1, waiting.size)
+        while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
+        assertEquals("She lets", field.text.toString())
+        // An edit meanwhile drops a glide waiting, not one made after it (review)
+        glideOver("go")
+        type("x")
+        glideOver("go")
+        while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
+        assertEquals("She lets x go", field.text.toString())
+        // The first glide's word put in while the second is drawn: the second reads Shift again (review)
+        type(". ")
+        glideOver("she")
+        glideOver("lets") { while (waiting.isNotEmpty()) waiting.removeFirst().invoke() }
+        while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
+        assertEquals("She lets x go. She lets", field.text.toString())
+        // An address gets no spaces put in (review)
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        glideOver("go")
+        while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
+        tap(box(KeyKind.SYMBOLS))
+        tap(box("/"))
+        tap(box(KeyKind.LETTERS))
+        glideOver("go")
+        while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
+        assertEquals("go/go", field.text.toString())
+    }
 }

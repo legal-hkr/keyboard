@@ -286,4 +286,79 @@ class TouchMachineTest {
         assertEquals(null, machine.nextDeadline())
         assertEquals(listOf(Tap(copy), Released(copy)), machine.up(2, 3500))
     }
+
+    @Test
+    fun `with glide typing a letter moved half a pitch before the long press is a glide, never a popup nor a letter (SPEC 8-5)`() {
+        machine.config = machine.config.copy(glide = true)
+        val q = key("q")
+        val e = key("e")
+        assertEquals(listOf(Pressed(q)), machine.down(1, q.touch.centerX, q.touch.centerY, 0))
+        // Within half a pitch: still a press
+        assertTrue(machine.move(1, q.touch.centerX + 10, q.touch.centerY, 20).isEmpty())
+        val started = machine.move(1, e.touch.centerX, e.touch.centerY, 60)
+        assertEquals(Released(q), started[0])
+        assertTrue(started[1] is TouchEffect.GlideStarted)
+        assertTrue(machine.gliding)
+        // No long press while gliding; another finger types nothing
+        assertTrue(machine.tick(1000).isEmpty())
+        assertTrue(machine.down(2, q.touch.centerX, q.touch.centerY, 70).isEmpty())
+        assertTrue(machine.move(1, e.touch.centerX + 5, e.touch.centerY, 80).single() is TouchEffect.GlideMoved)
+        val ended = machine.up(1, 100).single() as TouchEffect.GlideEnded
+        assertEquals(q.touch.centerX to q.touch.centerY, ended.points.first())
+        assertEquals(4, ended.points.size)
+    }
+
+    @Test
+    fun `a glide from Shift says so, a held letter still opens its popup, the space bar stays the trackpad (SPEC 8-5)`() {
+        machine.config = machine.config.copy(glide = true)
+        val shift = key(KeyKind.SHIFT)
+        val a = key("a")
+        machine.down(1, shift.touch.centerX, shift.touch.centerY, 0)
+        val fromShift = machine.move(1, a.touch.centerX, a.touch.centerY, 40)
+        assertEquals(TouchEffect.ShiftCanceled, fromShift[0])
+        assertTrue((fromShift.last() as TouchEffect.GlideStarted).fromShift)
+        machine.up(1, 60)
+        // Held without moving: its popup
+        val e = key("e")
+        machine.down(2, e.touch.centerX, e.touch.centerY, 100)
+        assertTrue(machine.tick(400).any { it is TouchEffect.PopupOpened })
+        machine.cancel()
+        // The space bar dragged: the trackpad, no glide
+        val space = key(KeyKind.SPACE)
+        machine.down(3, space.touch.centerX, space.touch.centerY, 500)
+        assertTrue(machine.move(3, space.touch.centerX + 40, space.touch.centerY, 520).contains(TouchEffect.TrackpadStarted))
+        assertFalse(machine.gliding)
+    }
+
+    @Test
+    fun `a glide starts on a letter or Shift only, a period moved stays a period (review)`() {
+        machine.config = machine.config.copy(glide = true)
+        val period = key(".")
+        val l = key("l")
+        machine.down(1, period.touch.centerX, period.touch.centerY, 0)
+        machine.move(1, l.touch.centerX, l.touch.centerY, 40)
+        assertFalse(machine.gliding)
+        machine.cancel()
+    }
+
+    @Test
+    fun `Shift held for another finger's keys never glides, nor a second finger while one glides (review)`() {
+        machine.config = machine.config.copy(glide = true)
+        val shift = key(KeyKind.SHIFT)
+        val h = key("h")
+        val a = key("a")
+        machine.down(1, shift.touch.centerX, shift.touch.centerY, 0)
+        machine.down(2, h.touch.centerX, h.touch.centerY, 20)
+        machine.up(2, 60)
+        // The Shift thumb drifts between the taps
+        assertFalse(machine.move(1, a.touch.centerX, a.touch.centerY, 80).any { it is TouchEffect.GlideStarted })
+        machine.cancel()
+        // A glide on, Shift down before it drifting: still one glide
+        machine.down(3, shift.touch.centerX, shift.touch.centerY, 200)
+        val e = key("e")
+        val q = key("q")
+        machine.down(4, q.touch.centerX, q.touch.centerY, 210)
+        assertTrue(machine.move(4, e.touch.centerX, e.touch.centerY, 240).any { it is TouchEffect.GlideStarted })
+        assertFalse(machine.move(3, a.touch.centerX, a.touch.centerY, 260).any { it is TouchEffect.GlideStarted })
+    }
 }

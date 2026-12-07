@@ -72,6 +72,7 @@ import sh.hnet.keyboard.MainActivity
 import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.dictionary.BinaryDictionary
+import sh.hnet.keyboard.glide.GlideKeys
 import sh.hnet.keyboard.input.Field
 import sh.hnet.keyboard.input.Privacy
 import sh.hnet.keyboard.input.Vibration
@@ -224,6 +225,18 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
                 controller.emojiRecents = app.emojiRecents.all
             }
         }
+        // A glide's decoding on the suggestions' thread, never dropped for a newer request (the word must go in)
+        controller.scheduleGlide = { compute, deliver ->
+            suggestThread.execute {
+                val words = try {
+                    compute()
+                } catch (e: RuntimeException) {
+                    Log.e(TAG, "Glide failed: ${e.javaClass.simpleName}")
+                    emptyList()
+                }
+                mainThread.post { deliver(words) }
+            }
+        }
         // Suggestions off the main thread, one request at a time; one overtaken by a newer one isn't computed (SPEC §6.2)
         controller.schedule = { compute, deliver ->
             val request = requests.incrementAndGet()
@@ -344,6 +357,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             lastApp = app
             if (controller.settings.rememberPerApp) app?.let { appLanguages[it] }?.let(controller::chooseLanguage)
         }
+        // The keyboard's glide lexicons built ahead on the suggestions' thread (SPEC §8: the first glide shouldn't wait), only where gliding is on and the field composes words (review)
+        if (controller.settings.glide && Field.of(info.inputType, info.imeOptions).composes) controller.suggesterFor(controller.keyboard)?.let { suggester -> suggestThread.execute { suggester.prepareGlide() } }
         // A voice input method to hand over to (SPEC §15): its tool shows only then
         controller.voiceInput = voiceMethod() != null
         // The fresh copy's minute and the recent clips' time, checked as a field starts (review: after a sleep they outlived them)
@@ -595,7 +610,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // A language without a dictionary: its learned words alone, nothing corrected, no partner (SPEC §3.12; review: the partner's alone corrected German into Polish)
         val sources = if (own == null) listOf(Source(keyboard.tag, BinaryDictionary.EMPTY, proximity))
         else listOf(Source(keyboard.tag, own, proximity)) + listOfNotNull(keyboard.partner?.let { partner -> dictionaryOf(partner.tag)?.let { Source(partner.tag, it, proximity) } })
-        Suggester(sources, keyboard.locale, app.userWords, app.userPairs)
+        // Glides over the keyboard's own layout (SPEC §8): its letters' keys
+        Suggester(sources, keyboard.locale, app.userWords, app.userPairs, GlideKeys.of(keyboard.layout))
     }
 
     /** A language's dictionary: the bundled one, else one added from a file (after the first unlock); null where there's none. */

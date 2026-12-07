@@ -329,6 +329,11 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
         }
     }
 
+    /** The glide's lexicons built ahead (off the main thread), so the first glide doesn't wait for them. */
+    fun prepareGlide() {
+        glideLexicons.size
+    }
+
     /** The learned words as glides, built again when they change. */
     @Volatile
     private var learnedGlides: Pair<List<Triple<String, Int, String>>, GlideLexicon>? = null
@@ -343,9 +348,9 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     }
 
     /**
-     * The words a glide may mean, the likeliest first (SPEC §8; owner, 7 Dec 2026: the decoder after SHARK², the word before counted): each candidate's distance from the glide as a Gaussian of [GLIDE_SIGMA] key widths, its frequency and the pair with [context] (the user's or the dictionary's, as the typing's suggestions have it) as log-likelihoods; the learned words too where [options] allows.
+     * The words a glide may mean (its [points] in the units of [keys], the keys as on screen; the layout's own without), the likeliest first (SPEC §8; owner, 7 Dec 2026: the decoder after SHARK², the word before counted): each candidate's distance from the glide as a Gaussian of [GLIDE_SIGMA] key widths, its frequency and the pair with [context] (the user's or the dictionary's, as the typing's suggestions have it) as log-likelihoods; the learned words too where [options] allows.
      */
-    fun glide(points: List<GlidePoint>, context: String?, options: SuggestOptions, previous: List<String> = emptyList(), limit: Int = 3): List<String> {
+    fun glide(points: List<GlidePoint>, context: String?, options: SuggestOptions, previous: List<String> = emptyList(), limit: Int = 3, keys: GlideKeys? = null, freeStart: Boolean = false): List<String> {
         if (points.isEmpty() || glideKeys == null) return emptyList()
         // Each dictionary with its language's weight in a pair typed together (SPEC §6.6; review), the learned words with the keyboard's own
         val weights = languageWeights(previous)
@@ -354,9 +359,10 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
         // One spelling a word: "us" and "US" are one path (review), the likeliest kept
         val best = HashMap<String, Pair<String, Float>>()
         for ((lexicon, weight) in lexicons) {
-            for (candidate in GlideDecoder.decode(points, lexicon, GLIDE_CANDIDATES)) {
+            for (candidate in GlideDecoder.decode(points, lexicon, GLIDE_CANDIDATES, keys ?: lexicon.keys, freeStart)) {
                 val bonus = context?.let { pairBonus(it, candidate.word, candidate.frequency, options.learned) } ?: 0
-                val score = -(candidate.distance * candidate.distance) / (2 * GLIDE_SIGMA * GLIDE_SIGMA) + (candidate.frequency + bonus + weight) * STEP_LOG
+                // The ends as a Gaussian of their own: a word ending a key away from where the finger lifted loses about 118 frequency steps (owner, 8 Dec 2026: "hello" came out "help"; synthetic glides: 20 of 20 before, 0 now)
+                val score = -(candidate.distance * candidate.distance) / (2 * GLIDE_SIGMA * GLIDE_SIGMA) - candidate.ends / (2 * GLIDE_END_SIGMA * GLIDE_END_SIGMA) - candidate.turns / (2 * GLIDE_TURN_SIGMA * GLIDE_TURN_SIGMA) + (candidate.frequency + bonus + weight) * STEP_LOG
                 val key = candidate.word.lowercase(locale)
                 if (score > (best[key]?.second ?: -Float.MAX_VALUE)) best[key] = candidate.word to score
             }
@@ -402,6 +408,12 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     private companion object {
         /** The glide decoder's spread: a word's path this far off (in key widths) is one standard deviation away (tuned on synthetic glides: 0.15–0.2 best; the safer end). */
         const val GLIDE_SIGMA = 0.2f
+
+        /** The spread of a glide's ends around a word's first and last keys (key widths). */
+        const val GLIDE_END_SIGMA = 0.35f
+
+        /** The spread of a glide's turns around a word's (key widths). */
+        const val GLIDE_TURN_SIGMA = 0.7f
 
         /** Candidates each lexicon gives a glide before the ranking. */
         const val GLIDE_CANDIDATES = 30
