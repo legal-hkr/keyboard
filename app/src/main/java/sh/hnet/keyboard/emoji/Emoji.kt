@@ -15,7 +15,16 @@ enum class EmojiCategory(val id: String) {
 }
 
 /** An emoji and its five skin tones, light to dark, where it has them (SPEC §12.2). */
-data class Emoji(val text: String, val tones: List<String> = emptyList())
+data class Emoji(val text: String, val tones: List<String> = emptyList()) {
+    /** The emoji in [tone] where it has tones, else itself. */
+    fun inTone(tone: SkinTone): String = if (tone == SkinTone.NONE) text else tones.getOrNull(tone.ordinal - 1) ?: text
+
+    /** Its six choices for the long press (SPEC §12.2): itself, then the tones light to dark; empty without tones. */
+    val choices: List<String> get() = if (tones.size == SkinTone.entries.size - 1) listOf(text) + tones else emptyList()
+}
+
+/** The skin tone of every emoji that has tones (owner, 7 Dec 2026: one for all, chosen at any of them); [NONE] is Unicode's default yellow. */
+enum class SkinTone { NONE, LIGHT, MEDIUM_LIGHT, MEDIUM, MEDIUM_DARK, DARK }
 
 /** The emoji of each category, in Unicode's order. */
 class EmojiSet(val categories: Map<EmojiCategory, List<Emoji>>) {

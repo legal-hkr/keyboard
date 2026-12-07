@@ -12,6 +12,7 @@ import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Side
 import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.emoji.EmojiSet
+import sh.hnet.keyboard.emoji.SkinTone
 import sh.hnet.keyboard.input.Action
 import sh.hnet.keyboard.input.CursorSteps
 import sh.hnet.keyboard.input.Field
@@ -27,6 +28,7 @@ import sh.hnet.keyboard.input.TouchEffect
 import sh.hnet.keyboard.input.TouchHost
 import sh.hnet.keyboard.input.TouchMachine
 import sh.hnet.keyboard.layout.Block
+import sh.hnet.keyboard.layout.Box
 import sh.hnet.keyboard.layout.BubbleMetrics
 import sh.hnet.keyboard.layout.Casing
 import sh.hnet.keyboard.layout.Geometry
@@ -822,6 +824,21 @@ class KeyboardController(
         androidOnEmoji = true
         showPanel(PanelKind.EMOJI)
     }
+
+    /** The skin tones' popup while an emoji is held (SPEC §12.2): drawn with the key popups and fading the keys as they do. */
+    var emojiTones: EmojiTones? by mutableStateOf(null)
+
+    /** An emoji held for its skin tones: a long press's vibration. */
+    fun emojiLongPress() = feedback.longPress()
+
+    /** A skin tone chosen by a long press (SPEC §12.2): [emoji] in it typed, the tone kept for every emoji (owner, 7 Dec 2026). */
+    fun chooseTone(emoji: String, tone: SkinTone) {
+        typeEmoji(emoji)
+        if (tone != settings.emojiTone) onEmojiTone(tone)
+    }
+
+    /** A skin tone chosen, for the service to store (the settings come back through [update]). */
+    var onEmojiTone: (SkinTone) -> Unit = {}
 
     /** A finger down on an emoji of the panel: the keys' vibration. */
     fun emojiDown() = feedback.keyDown()
@@ -1664,3 +1681,6 @@ class KeyboardController(
         private const val MOVE_CONTEXT = 64
     }
 }
+
+/** The skin tones' popup (SPEC §12.2): the choices, its place in the keys area, the one under the finger (-1: none, a cancel). */
+data class EmojiTones(val choices: List<String>, val area: Box, val selected: Int)

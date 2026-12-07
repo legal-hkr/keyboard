@@ -24,6 +24,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import sh.hnet.keyboard.emoji.SkinTone
 import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.input.KeyboardSettings
 import sh.hnet.keyboard.input.LONG_PRESS_MAX
@@ -90,6 +91,7 @@ class Preferences(context: Context) {
     private val languagesKey = stringPreferencesKey("languages")
     private val rememberPerAppKey = booleanPreferencesKey("remember_language_per_app")
     private val emojiKeyKey = booleanPreferencesKey("emoji_key")
+    private val emojiToneKey = stringPreferencesKey("emoji_tone")
 
     /** Emoji offered on the stored list once (owner, 7 Dec 2026: v0.1.0's users get it too; removed by the user, it stays removed): set at every write of the settings. */
     private val emojiOfferedKey = booleanPreferencesKey("emoji_offered")
@@ -126,6 +128,7 @@ class Preferences(context: Context) {
         prefs.keep(languagesKey, encodeLanguages(next.languages), encodeLanguages(defaults.languages))
         prefs.keep(rememberPerAppKey, next.rememberPerApp, defaults.rememberPerApp)
         prefs.keep(emojiKeyKey, next.emojiKey, defaults.emojiKey)
+        prefs.keep(emojiToneKey, next.emojiTone.name, defaults.emojiTone.name)
         prefs[emojiOfferedKey] = true
     }
 
@@ -175,6 +178,7 @@ class Preferences(context: Context) {
             languages = prefs[languagesKey]?.let(::decodeLanguages)?.let { if (prefs[emojiOfferedKey] == true) it else LayoutStore.withEmoji(it) } ?: defaults.languages,
             rememberPerApp = prefs[rememberPerAppKey] ?: defaults.rememberPerApp,
             emojiKey = prefs[emojiKeyKey] ?: defaults.emojiKey,
+            emojiTone = prefs[emojiToneKey]?.let { name -> SkinTone.entries.firstOrNull { it.name == name } } ?: defaults.emojiTone,
         )
     }
 

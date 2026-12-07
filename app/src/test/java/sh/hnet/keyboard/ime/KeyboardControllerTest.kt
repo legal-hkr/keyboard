@@ -1708,4 +1708,18 @@ class KeyboardControllerTest {
         start(InputType.TYPE_CLASS_TEXT)
         assertTrue(controller.geometry!!.keys.none { it.key.kind == KeyKind.EMOJI })
     }
+
+    @Test
+    fun `a skin tone chosen types the emoji in it and is kept for all, once (owner, 7 Dec 2026)`() {
+        val kept = mutableListOf<sh.hnet.keyboard.emoji.SkinTone>()
+        controller.onEmojiTone = { kept += it }
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.EMOJI))
+        controller.chooseTone("👋🏽", sh.hnet.keyboard.emoji.SkinTone.MEDIUM)
+        assertEquals("👋🏽", field.text.toString())
+        assertEquals(listOf(sh.hnet.keyboard.emoji.SkinTone.MEDIUM), kept)
+        controller.update(controller.settings.copy(emojiTone = sh.hnet.keyboard.emoji.SkinTone.MEDIUM))
+        controller.chooseTone("👍🏽", sh.hnet.keyboard.emoji.SkinTone.MEDIUM)
+        assertEquals(1, kept.size)
+    }
 }

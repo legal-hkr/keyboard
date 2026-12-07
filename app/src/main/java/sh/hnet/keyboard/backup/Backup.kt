@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Side
+import sh.hnet.keyboard.emoji.SkinTone
 import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.input.KeyboardSettings
 import sh.hnet.keyboard.input.LONG_PRESS_MAX
@@ -70,6 +71,7 @@ data class BackupSettings(
     val split: Boolean? = null,
     /** The emoji key in the comma's place (owner, 7 Dec 2026); absent in a file from before Emoji, whose list then gets Emoji at its end. */
     val emojiKey: Boolean? = null,
+    val emojiSkinTone: String? = null,
     val oneHanded: Boolean? = null,
     val oneHandedSide: String? = null,
 )
@@ -157,6 +159,7 @@ object Backup {
             keyHeight = settings.height.name,
             split = settings.split,
             emojiKey = settings.emojiKey,
+            emojiSkinTone = settings.emojiTone.name,
             oneHanded = oneHanded.on,
             oneHandedSide = oneHanded.side.name,
         ),
@@ -199,6 +202,7 @@ object Backup {
                 split = s.split ?: defaults.split,
                 languages = languages,
                 emojiKey = s.emojiKey ?: defaults.emojiKey,
+                emojiTone = s.emojiSkinTone?.let { name -> SkinTone.entries.firstOrNull { it.name == name } } ?: defaults.emojiTone,
             ),
             oneHanded = OneHanded(
                 on = s.oneHanded ?: false,
@@ -254,6 +258,7 @@ object Backup {
         "keyHeight" to Type.STRING,
         "split" to Type.BOOLEAN,
         "emojiKey" to Type.BOOLEAN,
+        "emojiSkinTone" to Type.STRING,
         "oneHanded" to Type.BOOLEAN,
         "oneHandedSide" to Type.STRING,
     )

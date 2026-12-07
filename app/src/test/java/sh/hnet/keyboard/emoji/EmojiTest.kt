@@ -44,4 +44,15 @@ class EmojiTest {
         assertEquals(recents.all, EmojiRecents.decode(recents.encode()).all)
         assertEquals(emptyList<String>(), EmojiRecents.decode(null).all)
     }
+
+    @Test
+    fun `one skin tone for every emoji that has tones, six choices on a long press (owner, 7 Dec 2026)`() {
+        val wave = set.categories.getValue(EmojiCategory.PEOPLE).first { it.text == "👋" }
+        assertEquals("👋", wave.inTone(SkinTone.NONE))
+        assertEquals("👋🏽", wave.inTone(SkinTone.MEDIUM))
+        assertEquals(listOf("👋", "👋🏻", "👋🏼", "👋🏽", "👋🏾", "👋🏿"), wave.choices)
+        val grin = set.categories.getValue(EmojiCategory.SMILEYS).first()
+        assertEquals("😀", grin.inTone(SkinTone.DARK))
+        assertTrue(grin.choices.isEmpty())
+    }
 }

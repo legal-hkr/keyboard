@@ -201,6 +201,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
 private fun Overlays(controller: KeyboardController, measures: Measures, width: Float) {
     controller.preview?.let { PreviewBubble(controller, it, measures, width) }
     controller.popup?.let { PopupView(it, measures, width) }
+    controller.emojiTones?.let { EmojiTonesView(it) }
 }
 
 /** Long presses and Delete's repeats: the touch machine's next deadline, in a scope of its own (review). */
@@ -617,7 +618,7 @@ private val BUBBLE_SHAPE = RoundedCornerShape(16.dp)
 @Composable
 internal fun popupDim(controller: KeyboardController): State<Float> =
     // A state, read only where it's drawn: a fade doesn't compose the keys and the strip again at every frame (review)
-    animateFloatAsState(if (controller.popup != null) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dim")
+    animateFloatAsState(if (controller.popup != null || controller.emojiTones != null) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dim")
 
 /**
  * Fades what this draws towards the keyboard's ground by [progress] (owner, 6 Dec 2026: the keys and buttons come close to the ground, darker on the dark one, lighter on the light one; a scrim, which only darkens, was tried and dropped): as a whole, down to M3's disabled opacity, as M3 shows what doesn't respond for now.

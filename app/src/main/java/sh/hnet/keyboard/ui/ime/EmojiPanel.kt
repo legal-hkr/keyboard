@@ -2,34 +2,59 @@ package sh.hnet.keyboard.ui.ime
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -37,6 +62,8 @@ import kotlinx.coroutines.launch
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.emoji.Emoji
 import sh.hnet.keyboard.emoji.EmojiCategory
+import sh.hnet.keyboard.emoji.SkinTone
+import sh.hnet.keyboard.ime.EmojiTones
 import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.layout.Box as Area
 import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
@@ -54,8 +81,12 @@ private sealed interface GridItem {
 @Composable
 fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState: LazyGridState) {
     val set = controller.emoji ?: return
-    // The recent ones as they were when the panel opened: a tap adding to them would move the grid under the finger (review)
-    val recents = remember(set) { controller.emojiRecents }
+    // The recent ones as typed, followed while they're out of sight (owner, 7 Dec 2026: they waited for the panel to open again); in sight they stay as they are, a tap there would reorder them under the finger (review). The grid keeps its place by key, so a change out of sight doesn't move it
+    var recents by remember(set) { mutableStateOf(controller.emojiRecents) }
+    LaunchedEffect(set, gridState) {
+        snapshotFlow { controller.emojiRecents to gridState.layoutInfo.visibleItemsInfo.any { (it.key as? String)?.startsWith(RECENT_KEY) == true } }
+            .collect { (latest, inSight) -> if (!inSight) recents = latest }
+    }
     val items = remember(set, recents) {
         buildList {
             val categories = buildList {
@@ -81,10 +112,18 @@ fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState:
     val emojiSize = with(density) { emoji.toSp() }
     val gap = (cell - emoji) * 2
     val column = emoji + gap
+    val tone = controller.settings.emojiTone
+    // Where the grid is on screen, to place the skin tones' popup in the keys area; the values a running hold reads (review: it kept the ones it started with)
+    var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    val currentGrid by rememberUpdatedState(grid)
+    val currentTone by rememberUpdatedState(tone)
+    val dim = popupDim(controller)
+    val popupCell = with(density) { POPUP_CELL.toPx() }
     LazyHorizontalGrid(
         rows = GridCells.Fixed(ROWS),
         state = gridState,
-        modifier = Modifier.placed(grid),
+        // Faded with the keys under a popup (the tones' too; review)
+        modifier = Modifier.placed(grid).dimmed(dim).onGloballyPositioned { gridOrigin = it.positionInRoot() },
     ) {
         items.forEach { item ->
             when (item) {
@@ -94,18 +133,91 @@ fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState:
                 }
                 // Keyed by category and emoji, not by place: the grid keeps its position by key (review)
                 is GridItem.Item -> item(key = "${item.category.id}-${item.emoji.text}") {
+                    // A recent one as it was typed; the others in the chosen tone (owner, 7 Dec 2026: one for all)
+                    val shown = if (item.category == EmojiCategory.RECENT) item.emoji.text else item.emoji.inTone(tone)
+                    val choices = if (item.category == EmojiCategory.RECENT) emptyList() else item.emoji.choices
+                    var place by remember { mutableStateOf<LayoutCoordinates?>(null) }
                     val interactions = remember { MutableInteractionSource() }
-                    // The keys' vibration as the finger comes down, as on the keys (review)
-                    LaunchedEffect(interactions) {
-                        interactions.interactions.collect { if (it is PressInteraction.Press) controller.emojiDown() }
-                    }
                     Box(
                         Modifier
                             .size(column, cell)
-                            .clickable(interactionSource = interactions, indication = ripple()) { controller.typeEmoji(item.emoji.text) },
+                            .onGloballyPositioned { place = it }
+                            .indication(interactions, ripple())
+                            // One detector for the tap and the hold (review: with a click beside it, the hold never came): the grid's scroll takes a finger that moves first
+                            .pointerInput(shown, choices) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    // A touch that stops the grid's fling is only that
+                                    if (gridState.isScrollInProgress) return@awaitEachGesture
+                                    var press: PressInteraction.Press? = null
+                                    // The keys' vibration and the ripple once the finger stays (or lifts): a swipe of the grid gives neither (review)
+                                    val pressed = {
+                                        if (press == null) {
+                                            controller.emojiDown()
+                                            press = PressInteraction.Press(down.position).also { interactions.tryEmit(it) }
+                                        }
+                                    }
+                                    val hold = if (choices.isEmpty()) Long.MAX_VALUE else viewConfiguration.longPressTimeoutMillis
+                                    var outcome = withTimeoutOrNull(PRESS_DELAY_MS) { awaitOutcome(down) }
+                                    if (outcome == null) {
+                                        pressed()
+                                        outcome = withTimeoutOrNull(hold - PRESS_DELAY_MS) { awaitOutcome(down) }
+                                    }
+                                    if (outcome == Outcome.TAPPED) pressed()
+                                    press?.let { interactions.tryEmit(if (outcome == Outcome.TAPPED) PressInteraction.Release(it) else PressInteraction.Cancel(it)) }
+                                    when (outcome) {
+                                        Outcome.TAPPED -> controller.typeEmoji(shown)
+                                        Outcome.GONE -> Unit
+                                        // Held: the tones, unless another finger holds an emoji already (review: two held fought over one popup)
+                                        null -> {
+                                            if (choices.isEmpty() || controller.emojiTones != null) return@awaitEachGesture
+                                            val coordinates = place?.takeIf { it.isAttached } ?: return@awaitEachGesture
+                                            val at = coordinates.positionInRoot()
+                                            val area = currentGrid
+                                            // The held emoji in the keys area's coordinates
+                                            val anchor = Area(at.x - gridOrigin.x + area.left, at.y - gridOrigin.y + area.top, at.x - gridOrigin.x + area.left + coordinates.size.width, at.y - gridOrigin.y + area.top + coordinates.size.height)
+                                            val current = currentTone.ordinal
+                                            val popupWidth = popupCell * choices.size
+                                            // The current tone under the finger (as a key's popup: lifting where it came down keeps it), within the keys' block
+                                            val left = (anchor.left + down.position.x - (current + 0.5f) * popupCell).coerceIn(area.left, (area.right - popupWidth).coerceAtLeast(area.left))
+                                            val top = anchor.top - popupCell - POPUP_GAP.toPx()
+                                            controller.emojiLongPress()
+                                            controller.emojiTones = EmojiTones(choices, Area(left, top, left + popupWidth, top + popupCell), current)
+                                            var moved = false
+                                            try {
+                                                while (true) {
+                                                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) moved = true
+                                                    // Below the held emoji's row, none (a cancel); until the finger moves, the current tone
+                                                    val selected = when {
+                                                        anchor.top + change.position.y > anchor.bottom -> -1
+                                                        !moved -> current
+                                                        else -> ((anchor.left + change.position.x - left) / popupCell).toInt().coerceIn(0, choices.lastIndex)
+                                                    }
+                                                    controller.emojiTones = controller.emojiTones?.copy(selected = selected)
+                                                    if (!change.pressed) {
+                                                        // Compose's cancel arrives as a lift already consumed: nothing typed (as on the keys)
+                                                        if (!change.isConsumed && selected >= 0) controller.chooseTone(choices[selected], SkinTone.entries[selected])
+                                                        change.consume()
+                                                        break
+                                                    }
+                                                    change.consume()
+                                                }
+                                            } finally {
+                                                controller.emojiTones = null
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .semantics {
+                                // The click's semantics a raw detector lacks (review: TalkBack's double tap typed nothing)
+                                role = Role.Button
+                                onClick { controller.typeEmoji(shown); true }
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(item.emoji.text, fontSize = emojiSize, lineHeight = emojiSize)
+                        Text(shown, fontSize = emojiSize, lineHeight = emojiSize)
                     }
                 }
             }
@@ -124,7 +236,7 @@ fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState:
         checkedContainerColor = scheme.secondaryContainer,
         checkedContentColor = scheme.onSecondaryContainer,
     )
-    LazyRow(state = barState, modifier = Modifier.placed(bar), verticalAlignment = Alignment.CenterVertically) {
+    LazyRow(state = barState, modifier = Modifier.placed(bar).dimmed(dim), verticalAlignment = Alignment.CenterVertically) {
         items(shown.size, key = { shown[it].id }) { index ->
             val category = shown[index]
             val checked = category == current
@@ -141,6 +253,51 @@ fun EmojiPanel(controller: KeyboardController, grid: Area, bar: Area, gridState:
         }
     }
 }
+
+/** The skin tones over the held emoji (SPEC §12.2), as a key's long-press popup: the preview's bubble with the chosen cell on `primary`; drawn with the key popups, over the keys and the one-handed buttons. */
+@Composable
+internal fun EmojiTonesView(tones: EmojiTones) {
+    val scheme = MaterialTheme.colorScheme
+    val density = LocalDensity.current
+    val emojiSize = with(density) { EMOJI_SIZE.toSp() }
+    Row(
+        Modifier
+            .absoluteOffset { IntOffset(tones.area.left.roundToInt(), tones.area.top.roundToInt()) }
+            .size(with(density) { (tones.area.right - tones.area.left).toDp() }, with(density) { (tones.area.bottom - tones.area.top).toDp() })
+            .shadow(POPUP_ELEVATION, POPUP_SHAPE)
+            .background(scheme.secondaryContainer, POPUP_SHAPE),
+    ) {
+        tones.choices.forEachIndexed { index, choice ->
+            Box(
+                Modifier.weight(1f).fillMaxHeight().padding(4.dp).then(if (index == tones.selected) Modifier.background(scheme.primary, CircleShape) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(choice, fontSize = emojiSize, lineHeight = emojiSize)
+            }
+        }
+    }
+}
+
+/** How a press on an emoji ended before a hold: tapped, or gone (the grid's scroll, a cancel, the finger off the cell); still held is no outcome yet. */
+private enum class Outcome { TAPPED, GONE }
+
+/**
+ * Follows [down]'s finger in the Final pass, after the grid's scroll has had it (review: a move past the slop alone threw away a tap that only drifted): a lift inside the cell is a tap where it isn't Compose's cancel (consumed); a move the scroll took, or out of the cell, is gone.
+ */
+private suspend fun AwaitPointerEventScope.awaitOutcome(down: PointerInputChange): Outcome {
+    while (true) {
+        val change = awaitPointerEvent(PointerEventPass.Final).changes.firstOrNull { it.id == down.id } ?: return Outcome.GONE
+        val inside = change.position.x in 0f..size.width.toFloat() && change.position.y in 0f..size.height.toFloat()
+        if (!change.pressed) return if (!change.isConsumed && inside) Outcome.TAPPED else Outcome.GONE
+        if (change.isConsumed || !inside) return Outcome.GONE
+    }
+}
+
+/** The keys of the recent ones' cells begin so. */
+private val RECENT_KEY = "${EmojiCategory.RECENT.id}-"
+
+/** The ripple and the vibration wait this long for a swipe to show itself (Android's tap timeout). */
+private const val PRESS_DELAY_MS = 100L
 
 /** At [area]'s place and size in the keys area (pixels). */
 @Composable
@@ -180,6 +337,12 @@ private fun categoryName(category: EmojiCategory): Int = when (category) {
     EmojiCategory.SYMBOLS -> R.string.label_emoji_symbols
     EmojiCategory.FLAGS -> R.string.label_emoji_flags
 }
+
+/** The tones' popup: cells as a key popup's (48 dp), lifted as the key preview (level 4), its gap over the emoji. */
+private val POPUP_CELL = 48.dp
+private val POPUP_GAP = 4.dp
+private val POPUP_ELEVATION = 8.dp
+private val POPUP_SHAPE = RoundedCornerShape(16.dp)
 
 /** Four rows (owner, 7 Dec 2026: without the headers, one more than SPEC §12.1's grid showed). */
 private const val ROWS = 4

@@ -105,7 +105,7 @@ class AutofillChip(val view: View, val pinned: Boolean)
  */
 @Composable
 fun AutofillStrip(controller: KeyboardController, chips: List<AutofillChip>, height: Dp, dim: State<Float>) {
-    val hidden = controller.popup != null || controller.preview != null
+    val hidden = controller.popup != null || controller.preview != null || controller.emojiTones != null
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     Row(
         modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),

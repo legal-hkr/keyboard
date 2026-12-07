@@ -189,6 +189,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // The user's languages, then the one Android has as current (it remembers it across restarts); the user's switches go back to Android as its subtype
         // Android hears of a switch from the first list on: the phone's language may not be on it (review)
         controller.onKeyboard = { keyboard -> subtypeOf(keyboard.tag)?.let { switchInputMethod(methodId, it) } }
+        controller.onEmojiTone = { tone -> app.appScope.launch(Dispatchers.Main) { preferences.updateSettings { it.copy(emojiTone = tone) } } }
         controller.onEmojiKeyboard = { subtypeOf(LayoutStore.EMOJI)?.let { switchInputMethod(methodId, it) } }
         updateKeyboards()
         getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it), chosenByUser = false) }

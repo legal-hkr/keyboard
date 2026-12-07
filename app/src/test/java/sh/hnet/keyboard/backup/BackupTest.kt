@@ -157,6 +157,8 @@ class BackupTest {
         val restored = restore(written)
         assertEquals(listOf(LayoutStore.EMOJI, "en"), restored.settings.languages.map { it.tag })
         assertEquals(false, restored.settings.emojiKey)
+        assertEquals(sh.hnet.keyboard.emoji.SkinTone.NONE, restored.settings.emojiTone)
+        assertEquals(sh.hnet.keyboard.emoji.SkinTone.DARK, restore(Backup.of(settings.copy(emojiTone = sh.hnet.keyboard.emoji.SkinTone.DARK), oneHanded, "0.2.0", 2, "x")).settings.emojiTone)
         // Removed by the user: a newer file without it stays without it
         assertEquals(listOf("en"), restore(Backup.of(settings.copy(languages = listOf(LanguageChoice("en"))), oneHanded, "0.2.0", 2, "x")).settings.languages.map { it.tag })
         // Emoji alone types nothing: the default list
