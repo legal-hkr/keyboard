@@ -16,6 +16,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Side
+import sh.hnet.keyboard.clipboard.ClipKeep
 import sh.hnet.keyboard.emoji.SkinTone
 import sh.hnet.keyboard.input.KeyHeight
 import sh.hnet.keyboard.input.KeyboardSettings
@@ -72,6 +73,8 @@ data class BackupSettings(
     /** The emoji key in the comma's place (owner, 7 Dec 2026); absent in a file from before Emoji, whose list then gets Emoji at its end. */
     val emojiKey: Boolean? = null,
     val emojiSkinTone: String? = null,
+    val clipboardHistory: Boolean? = null,
+    val clipboardKeep: String? = null,
     val oneHanded: Boolean? = null,
     val oneHandedSide: String? = null,
 )
@@ -160,6 +163,8 @@ object Backup {
             split = settings.split,
             emojiKey = settings.emojiKey,
             emojiSkinTone = settings.emojiTone.name,
+            clipboardHistory = settings.clipboardHistory,
+            clipboardKeep = settings.clipboardKeep.name,
             oneHanded = oneHanded.on,
             oneHandedSide = oneHanded.side.name,
         ),
@@ -203,6 +208,8 @@ object Backup {
                 languages = languages,
                 emojiKey = s.emojiKey ?: defaults.emojiKey,
                 emojiTone = s.emojiSkinTone?.let { name -> SkinTone.entries.firstOrNull { it.name == name } } ?: defaults.emojiTone,
+                clipboardHistory = s.clipboardHistory ?: defaults.clipboardHistory,
+                clipboardKeep = s.clipboardKeep?.let { name -> ClipKeep.entries.firstOrNull { it.name == name } } ?: defaults.clipboardKeep,
             ),
             oneHanded = OneHanded(
                 on = s.oneHanded ?: false,
@@ -259,6 +266,8 @@ object Backup {
         "split" to Type.BOOLEAN,
         "emojiKey" to Type.BOOLEAN,
         "emojiSkinTone" to Type.STRING,
+        "clipboardHistory" to Type.BOOLEAN,
+        "clipboardKeep" to Type.STRING,
         "oneHanded" to Type.BOOLEAN,
         "oneHandedSide" to Type.STRING,
     )

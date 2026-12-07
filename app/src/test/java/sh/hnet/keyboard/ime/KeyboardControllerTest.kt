@@ -1770,4 +1770,40 @@ class KeyboardControllerTest {
         type("a")
         assertTrue(field.text.endsWith("a") || field.text.endsWith("A"))
     }
+
+    @Test
+    fun `the clipboard panel pastes a clip, pins and clears with Undo, and goes back where it came from (SPEC 13-1)`() {
+        val history = sh.hnet.keyboard.clipboard.ClipHistory()
+        history.add("first", 1)
+        history.add("second", 2)
+        var saved = 0
+        controller.onClipsChanged = { saved++ }
+        // Wall-clock times, as the service's copies have (review)
+        controller.wallClock = { 1_000L }
+        controller.clipHistory = history
+        start(InputType.TYPE_CLASS_TEXT)
+        type("ab")
+        controller.toggleClipboard()
+        assertEquals(PanelKind.CLIPBOARD, controller.panel)
+        controller.pasteClip("second")
+        assertEquals("absecond", field.text.toString())
+        assertTrue(controller.pinClip("first", true))
+        val removed = controller.clearClips()
+        assertEquals(listOf("first"), controller.clips.map { it.text })
+        controller.restoreClips(removed)
+        assertEquals(listOf("second", "first"), controller.clips.map { it.text })
+        assertTrue(saved >= 3)
+        controller.toggleClipboard()
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        // Clipboard, Editing, Clipboard: the tool still closes it (review)
+        controller.toggleClipboard()
+        controller.toggleEditing()
+        controller.toggleClipboard()
+        controller.toggleClipboard()
+        assertEquals(PanelKind.LETTERS, controller.panel)
+        // Past their time at the panel's opening (1 hour), the recent ones go, the pinned stay
+        controller.wallClock = { 1_000L + sh.hnet.keyboard.clipboard.ClipKeep.HOUR_1.millis + 10 }
+        controller.toggleClipboard()
+        assertEquals(listOf("first"), controller.clips.map { it.text })
+    }
 }

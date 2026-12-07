@@ -1,5 +1,6 @@
 package sh.hnet.keyboard.input
 
+import sh.hnet.keyboard.clipboard.ClipKeep
 import sh.hnet.keyboard.emoji.SkinTone
 import sh.hnet.keyboard.layout.LanguageChoice
 import sh.hnet.keyboard.layout.LayoutStore
@@ -54,6 +55,10 @@ data class KeyboardSettings(
     val emojiKey: Boolean = true,
     /** The skin tone of every emoji that has tones (owner, 7 Dec 2026: one for all; SPEC §12.2 had one per emoji), chosen by a long press in the emoji panel. */
     val emojiTone: SkinTone = SkinTone.NONE,
+    /** The clipboard history (SPEC §13.2: on); off, nothing new is kept and the panel says so (Settings' Clear history removes what was). */
+    val clipboardHistory: Boolean = true,
+    /** How long a recent clip is kept (SPEC §13.2: 1 hour). */
+    val clipboardKeep: ClipKeep = ClipKeep.HOUR_1,
     /** The long press's first choice drawn in each key's corner (SPEC §3.4); off, the top row still shows its digits while the number row is off. Off by default, as the number row (owner, 6 Dec 2026). */
     val hints: Boolean = false,
     val keyPreview: Boolean = true,

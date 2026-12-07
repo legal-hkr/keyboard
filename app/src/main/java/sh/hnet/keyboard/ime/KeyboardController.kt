@@ -10,6 +10,8 @@ import androidx.compose.runtime.setValue
 import kotlin.math.abs
 import sh.hnet.keyboard.OneHanded
 import sh.hnet.keyboard.Side
+import sh.hnet.keyboard.clipboard.Clip
+import sh.hnet.keyboard.clipboard.ClipHistory
 import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.emoji.Emoji
 import sh.hnet.keyboard.emoji.EmojiSet
@@ -781,6 +783,8 @@ class KeyboardController(
             KeyKind.SYMBOLS_MORE -> showPanel(PanelKind.SYMBOLS_MORE)
             KeyKind.LETTERS -> when (panel) {
                 PanelKind.EDITING -> showPanel(beforeEditing)
+                // Back where the clipboard was opened from, as the editing panel (a keypad's field keeps its keypad; review)
+                PanelKind.CLIPBOARD -> showPanel(beforeClipboard)
                 PanelKind.EMOJI -> {
                     showPanel(PanelKind.LETTERS)
                     // Android on Emoji: back to the language too, its answer taken as ours
@@ -850,6 +854,103 @@ class KeyboardController(
 
     /** The skin tones' popup while an emoji is held (SPEC §12.2): drawn with the key popups and fading the keys as they do. */
     var emojiTones: EmojiTones? by mutableStateOf(null)
+
+    /** The clipboard history once it could be read (SPEC §13; the service's, after the unlock); null before. */
+    var clipHistory: ClipHistory? = null
+        set(value) {
+            field = value
+            refreshClips()
+        }
+
+    /** The history as the panel shows it, newest first. */
+    var clips: List<Clip> by mutableStateOf(emptyList())
+        private set
+
+    /** The wall clock the clips' times are in (`System.currentTimeMillis`; review: [clock] is the touches' uptime, so nothing ever expired). */
+    var wallClock: () -> Long = { System.currentTimeMillis() }
+
+    /** The history's file couldn't be read: the panel says so rather than staying empty (review). */
+    var clipsUnreadable by mutableStateOf(false)
+
+    /** The history changed here (a pin, a removal, Clear all, Undo): the service saves it. */
+    var onClipsChanged: () -> Unit = {}
+
+    /** The panel's Turn on (SPEC §13.2: the history off): the service stores the setting. */
+    var onClipboardOn: () -> Unit = {}
+
+    private var beforeClipboard = PanelKind.LETTERS
+
+    /** The strip's Clipboard tool (SPEC §7.1, §13.1): its panel, or back to where it was opened from. */
+    fun toggleClipboard() {
+        apply(machine.cancel())
+        if (panel == PanelKind.CLIPBOARD) {
+            showPanel(beforeClipboard)
+        } else {
+            // Never the clipboard itself (review: from the editing panel opened over it, the tool couldn't close it)
+            beforeClipboard = (if (panel == PanelKind.EDITING) beforeEditing else panel).takeIf { it != PanelKind.CLIPBOARD } ?: PanelKind.LETTERS
+            refreshClips()
+            showPanel(PanelKind.CLIPBOARD)
+        }
+    }
+
+    /** The history again, the recent clips past their time gone (SPEC §13.2). */
+    fun refreshClips() {
+        val history = clipHistory
+        if (history == null) {
+            clips = emptyList()
+            return
+        }
+        val before = history.changes
+        history.expire(wallClock(), settings.clipboardKeep)
+        if (history.changes != before) onClipsChanged()
+        clips = history.all()
+    }
+
+    /** A clip tapped (SPEC §13.1): pasted where the cursor is (the word being typed ends first), the panel staying for more. */
+    fun pasteClip(text: String) {
+        feedback.keyDown()
+        feedback.keyUp(KeyKind.CHAR)
+        undo = null
+        autoSpace = false
+        lastSpace = null
+        clearPredictions()
+        // The word being typed stays as typed, as before a cursor move
+        target.batch {
+            finishWord()
+            write(text)
+        }
+        updateCapitals()
+    }
+
+    /** Pins or unpins [text]; false where twenty are pinned already. */
+    fun pinClip(text: String, pinned: Boolean): Boolean {
+        val history = clipHistory ?: return false
+        val done = history.pin(text, pinned)
+        clipsChanged()
+        return done
+    }
+
+    fun removeClip(text: String) {
+        clipHistory?.remove(text)
+        clipsChanged()
+    }
+
+    /** Clear all (SPEC §13.1): the recent clips go, what went for Undo. */
+    fun clearClips(): List<Clip> {
+        val removed = clipHistory?.clearRecent().orEmpty()
+        clipsChanged()
+        return removed
+    }
+
+    fun restoreClips(restored: List<Clip>) {
+        clipHistory?.restore(restored)
+        clipsChanged()
+    }
+
+    private fun clipsChanged() {
+        clips = clipHistory?.all().orEmpty()
+        onClipsChanged()
+    }
 
     /** The emoji search's query while it's open (SPEC §12.3): the letters type into it, not the field; null when closed. */
     var emojiQuery: String? by mutableStateOf(null)

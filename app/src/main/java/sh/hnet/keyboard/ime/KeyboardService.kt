@@ -2,6 +2,8 @@ package sh.hnet.keyboard.ime
 
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -71,6 +73,7 @@ import sh.hnet.keyboard.Preferences
 import sh.hnet.keyboard.R
 import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.input.Field
+import sh.hnet.keyboard.input.Privacy
 import sh.hnet.keyboard.input.Vibration
 import sh.hnet.keyboard.layout.KeyKind
 import sh.hnet.keyboard.layout.Keyboard
@@ -189,6 +192,10 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // The user's languages, then the one Android has as current (it remembers it across restarts); the user's switches go back to Android as its subtype
         // Android hears of a switch from the first list on: the phone's language may not be on it (review)
         controller.onKeyboard = { keyboard -> subtypeOf(keyboard.tag)?.let { switchInputMethod(methodId, it) } }
+        controller.onClipsChanged = { app.saveClips() }
+        controller.onClipboardOn = { app.appScope.launch(Dispatchers.Main) { preferences.updateSettings { it.copy(clipboardHistory = true) } } }
+        // Every copy reaches the history, the keyboard shown or not (Android lets the current input method read the clipboard)
+        clipboard.addPrimaryClipChangedListener(clipListener)
         controller.onEmojiTone = { tone -> app.appScope.launch(Dispatchers.Main) { preferences.updateSettings { it.copy(emojiTone = tone) } } }
         controller.onEmojiKeyboard = { subtypeOf(LayoutStore.EMOJI)?.let { switchInputMethod(methodId, it) } }
         updateKeyboards()
@@ -473,6 +480,26 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         controller.selectLanguage(tag, chosenByUser = !forced)
     }
 
+    private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
+    private val clipListener = ClipboardManager.OnPrimaryClipChangedListener { keepClip() }
+
+    /**
+     * A copy kept in the history (SPEC §13.2): its text (not an image; owner, 7 Dec 2026), not where it's marked sensitive (a password manager's), nor copied while the keyboard types in a password or a field that asks for no learning (owner: incognito too), nor with the history off or before it could be read.
+     */
+    private fun keepClip() {
+        val settings = controller.settings
+        if (!settings.clipboardHistory || !app.clipsRead) return
+        if (currentInputStarted && controller.field.privacy != Privacy.NONE) return
+        val clip = runCatching { clipboard.primaryClip }.getOrNull() ?: return
+        if (clip.description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true) return
+        val text = clip.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.takeIf { it.isNotBlank() } ?: return
+        val now = System.currentTimeMillis()
+        app.clipHistory.expire(now, settings.clipboardKeep)
+        app.clipHistory.add(text, now)
+        app.saveClips()
+        controller.refreshClips()
+    }
+
     /** The emoji search's languages: the user's (owner, 7 Dec 2026). */
     private fun searchLanguages(): List<String> = controller.settings.languages.map { it.tag }.filter { it != LayoutStore.EMOJI }
 
@@ -485,6 +512,13 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     /** Reads the user's words and pairs once the phone is unlocked (their files are in credential-encrypted storage), through the app (the Learned words page may have read them already); the keyboard learns from then on (SPEC §11). Each part where its file could be read: one that can't be leaves that part off, and nothing is saved over it (review). */
     private fun readUserWords() {
+        // The clipboard history too, in the same storage (SPEC §13.2: after the first unlock)
+        if (controller.clipHistory == null) {
+            app.readClips { read ->
+                controller.clipsUnreadable = !read
+                if (read) controller.clipHistory = app.clipHistory
+            }
+        }
         // Their file read off the main thread (review)
         app.appScope.launch(Dispatchers.IO) {
             val recents = app.emojiRecents.all
@@ -653,6 +687,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     override fun onDestroy() {
         saveUserWords()
+        clipboard.removePrimaryClipChangedListener(clipListener)
+        app.saveClips()
         // The suggestions' requests go with the service; the save runs on the process's store thread
         suggestThread.shutdownNow()
         stopWatchingUnlock()

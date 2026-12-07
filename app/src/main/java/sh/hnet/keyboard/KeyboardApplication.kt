@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import sh.hnet.keyboard.backup.BackupManager
+import sh.hnet.keyboard.clipboard.Clip
+import sh.hnet.keyboard.clipboard.ClipHistory
 import sh.hnet.keyboard.dictionary.AddedDictionaries
 import sh.hnet.keyboard.dictionary.BundledDictionaries
 import sh.hnet.keyboard.emoji.EmojiNames
@@ -100,6 +102,45 @@ class KeyboardApplication : Application() {
 
     /** The thread that reads and writes the user's words, one for the process: a keyboard service ended and started again never writes alongside the last one (review). */
     val storeThread: ExecutorService = Executors.newSingleThreadExecutor()
+
+    /** The clipboard history (SPEC §13), in credential-encrypted storage as the learned words: none before the first unlock. Shared by the keyboard and the Settings page. */
+    val clipHistory = ClipHistory()
+    private val clipStore by lazy { LearnedStore(this, "clipboard.json", Clip.serializer()) }
+
+    /** Whether [clipHistory] holds the file's clips: the file is never written before it could be read (it would lose them). */
+    @Volatile
+    var clipsRead = false
+        private set
+    private var savedClips = 0L
+
+    /** Reads the history once the phone is unlocked (off the main thread); [done] on the main thread with whether it could be read. */
+    fun readClips(done: (Boolean) -> Unit = {}) {
+        if (clipsRead) {
+            done(true)
+            return
+        }
+        storeThread.execute {
+            val clips = clipStore.read()
+            mainThread.post {
+                if (clips != null && !clipsRead) {
+                    clipHistory.restore(clips)
+                    savedClips = clipHistory.changes
+                    clipsRead = true
+                }
+                done(clipsRead)
+            }
+        }
+    }
+
+    /** Saves the history where it changed since the last save, once it was read (the store thread). */
+    fun saveClips() {
+        if (!clipsRead || clipHistory.changes == savedClips) return
+        val changes = clipHistory.changes
+        val clips = clipHistory.all()
+        storeThread.execute {
+            if (clipStore.write(clips)) mainThread.post { if (savedClips < changes) savedClips = changes }
+        }
+    }
 
     private val mainThread = Handler(Looper.getMainLooper())
 

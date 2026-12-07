@@ -64,7 +64,7 @@ object Casing {
 data class PanelRow(val keys: List<Key>, val stretch: Boolean = false, val height: Float = 1f, val start: Float? = null, val splitAt: Int? = null)
 
 /** Which keys area is shown (SPEC §2.2). */
-enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD, EDITING, EMOJI }
+enum class PanelKind { LETTERS, SYMBOLS, SYMBOLS_MORE, KEYPAD, EDITING, EMOJI, CLIPBOARD }
 
 /**
  * What the keys area shows right now, everything the builder needs: the layout, the field, Shift, the settings that change keys (SPEC §3.4, §3.6, §3.8).
@@ -111,6 +111,7 @@ object Panels {
             PanelKind.KEYPAD -> keypad(input, next)
             PanelKind.EDITING -> editing(input, next)
             PanelKind.EMOJI -> emoji(input, next)
+            PanelKind.CLIPBOARD -> clipboard(input, next)
         }
     }
 
@@ -215,6 +216,23 @@ object Panels {
                     Key(next(), KeyKind.LETTERS, label = "ABC", width = 1.5f, style = KeyStyle.FUNCTION, labelSize = LabelSize.WORD),
                     Key(next(), KeyKind.EMPTY, width = 7f, style = KeyStyle.EMPTY),
                     Key(next(), KeyKind.DELETE, width = 1.5f, style = KeyStyle.FUNCTION, repeats = true),
+                ),
+                stretch = true,
+            ),
+        )
+    }
+
+    /**
+     * The clipboard panel (SPEC §13.1): an empty slot as tall as the letters' rows above their bottom one, where the clips are drawn, then `ABC` and an empty slot for Clear all. The keyboard keeps its height.
+     */
+    private fun clipboard(input: PanelInput, next: () -> Int): List<PanelRow> {
+        val above = input.layout.rows.size.coerceAtLeast(1) + if (input.numberRow) NUMBER_ROW_HEIGHT else 0f
+        return listOf(
+            PanelRow(listOf(Key(next(), KeyKind.EMPTY, width = 10f, style = KeyStyle.EMPTY)), stretch = true, height = above),
+            PanelRow(
+                listOf(
+                    Key(next(), KeyKind.LETTERS, label = "ABC", width = 1.5f, style = KeyStyle.FUNCTION, labelSize = LabelSize.WORD),
+                    Key(next(), KeyKind.EMPTY, width = 8.5f, style = KeyStyle.EMPTY),
                 ),
                 stretch = true,
             ),

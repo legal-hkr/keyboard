@@ -130,7 +130,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         for (change in event.changes) {
                             val id = change.id.value
-                            if (change.changedToDownIgnoreConsumed() && !controller.trackpad && controller.hit(change.position.x, change.position.y)?.takeIf { it.key.kind != KeyKind.EMPTY || controller.panel != PanelKind.EMOJI } == null) elsewhere += id
+                            if (change.changedToDownIgnoreConsumed() && !controller.trackpad && controller.hit(change.position.x, change.position.y)?.takeIf { it.key.kind != KeyKind.EMPTY || controller.panel !in PASS_THROUGH } == null) elsewhere += id
                             if (id in elsewhere) {
                                 if (change.changedToUpIgnoreConsumed()) elsewhere -= id
                                 continue
@@ -186,6 +186,11 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
                     measurable.measure(Constraints.fixed((right - left).coerceAtLeast(0), (bottom - top).coerceAtLeast(0))).place(left, top)
                 }
             }
+        }
+        // The clipboard's cards and Clear all over its empty slots (SPEC §13.1)
+        if (controller.panel == PanelKind.CLIPBOARD) {
+            val slots = geometry.keys.filter { it.key.kind == KeyKind.EMPTY }
+            if (slots.size == 2) ClipboardPanel(controller, slots[0].visual, slots[1].visual)
         }
         // The emoji panel's grid and categories over its empty slots (SPEC §12.1): touches there are theirs, the slots being no keys
         if (controller.panel == PanelKind.EMOJI) {
@@ -636,3 +641,6 @@ private val BUBBLE_ELEVATION = 8.dp
 
 /** SPEC §3.5: the bubble stays this long after the finger lifts, so a quick tap is still seen. */
 private const val PREVIEW_LINGER_MS = 70L
+
+/** The panels whose empty slots hold their own content (the emoji's grid, the clipboard's cards): touches there are theirs. */
+private val PASS_THROUGH = setOf(PanelKind.EMOJI, PanelKind.CLIPBOARD)

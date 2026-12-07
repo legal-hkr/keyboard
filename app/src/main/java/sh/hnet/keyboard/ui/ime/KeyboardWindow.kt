@@ -76,32 +76,37 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
             val suggesting = controller.offersSuggestions
             // The password manager's offers come first while the field is empty (SPEC §6.8, owner 6 Dec 2026); the tools button shows the tools instead
             val offers = controller.autofillShown && autofill.isNotEmpty()
+            // The clipboard's panel shows the tools with its tool checked (SPEC §13.1), over the suggestions too
+            val clipboard = controller.panel == PanelKind.CLIPBOARD
             // The emoji search's query and results (SPEC §12.3), else over the emoji panel its search pill (§12.1)
             // Only with the keys shown: over a physical keyboard the tools stay (review)
             if (controller.emojiQuery != null && keysShown) {
                 EmojiQueryStrip(controller, strip, popupDim(controller))
             } else if (controller.panel == PanelKind.EMOJI && keysShown) {
                 EmojiSearchPill(controller, strip, popupDim(controller))
-            } else if (offers && !controller.toolsShown) {
+            } else if (offers && !controller.toolsShown && !clipboard) {
                 AutofillStrip(controller, autofill, strip, popupDim(controller))
-            } else if (suggesting && !controller.toolsShown) {
+            } else if (suggesting && !controller.toolsShown && !clipboard) {
                 SuggestionStrip(controller, strip, popupDim(controller))
             } else Strip(
                 height = strip,
-                tools = (suggesting || offers).takeIf { it },
+                // Not while the clipboard's panel shows the tools: the button couldn't bring the suggestions back (review)
+                tools = (suggesting || offers).takeIf { it && !clipboard },
                 onTools = { controller.toolsShown = false },
                 editing = editing,
+                clipboard = clipboard,
                 oneHanded = controller.oneHanded.on.takeIf { !large },
                 unlocked = unlocked,
                 dim = popupDim(controller),
                 keysWanted = keysWanted,
                 onKeys = onKeys,
                 onEditing = controller::toggleEditing,
+                onClipboard = controller::toggleClipboard,
                 onOneHanded = controller::toggleOneHanded,
                 onOpenSettings = onOpenSettings,
             )
             // With a physical keyboard the keys stay hidden, but the editing panel opens from its tool
-            if (keysShown || editing) {
+            if (keysShown || editing || clipboard) {
                 // The keys follow their layout's direction, not the phone's language (all shipped layouts run left to right)
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     KeySurface(controller, measures, keysHeight(controller, pitch))
@@ -153,7 +158,7 @@ fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean, sho
  * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boolean, clipboard: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onClipboard: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toggleColors = IconButtonDefaults.iconToggleButtonColors(
         contentColor = scheme.onSurfaceVariant,
@@ -186,6 +191,14 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
                 colors = toggleColors,
             )
         }
+        // The tools in SPEC §7.1's order: Clipboard first
+        TooltipIconToggleButton(
+            R.drawable.ic_content_paste,
+            stringResource(R.string.tooltip_clipboard),
+            checked = clipboard,
+            onCheckedChange = { onClipboard() },
+            colors = toggleColors,
+        )
         TooltipIconToggleButton(
             R.drawable.ic_open_with,
             stringResource(R.string.tooltip_editing),

@@ -274,4 +274,11 @@ class PanelsTest {
         val withNumbers = Panels.build(Fixtures.input(kind = PanelKind.EMOJI, numberRow = true))
         assertEquals(Panels.build(Fixtures.input(numberRow = true)).sumOf { it.height.toDouble() }, withNumbers.sumOf { it.height.toDouble() }, 0.001)
     }
+
+    @Test
+    fun `the clipboard panel keeps the letters' height, ABC and a slot for Clear all below its cards`() {
+        val rows = Panels.build(Fixtures.input(kind = PanelKind.CLIPBOARD))
+        assertEquals(4f, rows.sumOf { it.height.toDouble() }.toFloat(), 0.001f)
+        assertEquals(listOf(KeyKind.LETTERS, KeyKind.EMPTY), rows[1].keys.map { it.kind })
+    }
 }
