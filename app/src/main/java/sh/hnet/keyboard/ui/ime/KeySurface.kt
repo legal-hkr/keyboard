@@ -250,7 +250,13 @@ private fun KeyView(box: KeyBox, pressed: Boolean, look: KeyLook) {
             .clip(RoundedCornerShape(corner))
             .background(container),
     ) {
-        KeyContent(key, look, style.content)
+        // The labels fade out on the trackpad and back after it, quickly (owner, 7 Dec 2026: they vanished and came back in one frame); the space bar's name crossfades with the trackpad's icon
+        if (key.kind == KeyKind.SPACE) {
+            Crossfade(look.trackpad, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(), label = "trackpad") { pad -> KeyContent(key, look.copy(trackpad = pad), style.content) }
+        } else {
+            val labels by animateFloatAsState(if (look.trackpad) 0f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "labels")
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = labels }) { KeyContent(key, look.copy(trackpad = false), style.content) }
+        }
     }
 }
 
