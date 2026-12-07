@@ -253,11 +253,11 @@
     <string name="desc_remember_per_app">W każdej aplikacji klawiatura otwiera się w ostatnio używanym tam języku</string>
     <string name="label_create_data_backup">Utwórz kopię danych</string>
     <string name="label_restore_data">Przywróć dane</string>
-    <string name="desc_restore_data">Dodaje nauczone słowa do obecnych</string>
-    <string name="msg_data_backup_note">Nauczone słowa pochodzą z tego, co wpisujesz. W pliku kopii są zapisane jako zwykły tekst, który może przeczytać każdy.</string>
+    <string name="desc_restore_data">Dodaje nauczone słowa i przypięte elementy schowka do obecnych</string>
+    <string name="msg_data_backup_note">Nauczone słowa pochodzą z tego, co wpisujesz, a przypięte elementy schowka z tego, co kopiujesz. W pliku kopii są zapisane jako zwykły tekst, który może przeczytać każdy.</string>
     <string name="msg_restore_data_summary">Nauczone słowa z kopii zostaną dodane do obecnych.</string>
     <string name="error_data_not_saved">Przywrócono nauczone słowa, ale nie udało się ich zapisać. Klawiatura spróbuje ponownie.</string>
-    <string name="msg_data_restored">Przywrócono nauczone słowa</string>
+    <string name="msg_data_restored">Przywrócono nauczone słowa i schowek</string>
     <string name="error_data_backup_in_wizard"><![CDATA[Plik <b>%s</b> to kopia danych. Przywróć ją w Ustawieniach › Kopia zapasowa.]]></string>
     <!-- Stage 2e-2: Learned words -->
     <string name="title_learned_words">Nauczone słowa</string>

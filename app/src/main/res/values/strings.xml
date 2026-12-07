@@ -257,11 +257,11 @@
     <string name="desc_remember_per_app">The keyboard opens in the language last used in each app</string>
     <string name="label_create_data_backup">Create data backup</string>
     <string name="label_restore_data">Restore data</string>
-    <string name="desc_restore_data">Adds learned words to the current ones</string>
-    <string name="msg_data_backup_note">Learned words come from what you type. In the backup file, they’re stored as plain text anyone can read.</string>
+    <string name="desc_restore_data">Adds learned words and pinned clipboard items to the current ones</string>
+    <string name="msg_data_backup_note">Learned words come from what you type, pinned clipboard items from what you copy. In the backup file, they’re stored as plain text anyone can read.</string>
     <string name="msg_restore_data_summary">Learned words from the backup will be added to the current ones.</string>
     <string name="error_data_not_saved">Learned words were restored but couldn’t be saved. The keyboard will try again.</string>
-    <string name="msg_data_restored">Learned words restored</string>
+    <string name="msg_data_restored">Learned words and clipboard restored</string>
     <string name="error_data_backup_in_wizard"><![CDATA[<b>%s</b> is a data backup. Restore it in Settings › Backup and restore.]]></string>
     <!-- Stage 2e-2: Learned words -->
     <string name="title_learned_words">Learned words</string>
