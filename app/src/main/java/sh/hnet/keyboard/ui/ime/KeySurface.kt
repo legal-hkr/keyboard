@@ -47,6 +47,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -295,10 +297,13 @@ private fun KeyContent(key: Key, look: KeyLook, color: Color) {
         KeyKind.EMPTY -> Unit
         KeyKind.EDIT -> EditContent(key.text, color)
         else -> Box(Modifier.fillMaxSize()) {
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                // A word (`?123`) is smaller than a letter, so its stroke in the letters' weight came out thinner (owner, 6 Dec 2026): Medium, as M3's labels
-                KeyText(label(key.label), labelSize(key.labelSize), color, style = if (key.labelSize == LabelSize.WORD) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.headlineSmall)
-                key.sub?.let { KeyText(it, SMALL_SIZE, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+            // A word (`?123`) is smaller than a letter, so its stroke in the letters' weight came out thinner (owner, 6 Dec 2026): Medium, as M3's labels
+            val main = @Composable { KeyText(label(key.label), labelSize(key.labelSize), color, style = if (key.labelSize == LabelSize.WORD) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.headlineSmall) }
+            val sub = key.sub
+            if (sub == null) {
+                Box(Modifier.align(Alignment.Center)) { main() }
+            } else {
+                KeypadLabel(main, labelSize(key.labelSize)) { KeyText(sub, SMALL_SIZE, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
             }
             key.hint?.let {
                 KeyText(it, SMALL_SIZE, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp), MaterialTheme.typography.labelSmall)
@@ -306,6 +311,33 @@ private fun KeyContent(key: Key, look: KeyLook, color: Color) {
         }
     }
 }
+
+/**
+ * A phone key's digit with its letters under it, placed by their baselines rather than as two lines of text (owner, 7 Dec 2026: with 10 dp between the rows the letters were cut off at the key's bottom): digits and capitals have nothing below the baseline and less above them than a line's ascent, so the glyphs themselves – the digit's top to the letters' baseline, about 31 dp – are centered, the gap between them 2 to 6 dp as the key's height allows. The sizes stay.
+ */
+@Composable
+private fun KeypadLabel(main: @Composable () -> Unit, mainSize: Dp, sub: @Composable () -> Unit) {
+    Layout(contents = listOf(main, sub), modifier = Modifier.fillMaxSize()) { (mainMeasurables, subMeasurables), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val digit = mainMeasurables.first().measure(loose)
+        val letters = subMeasurables.first().measure(loose)
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val digitBaseline = digit[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: digit.height
+        val lettersBaseline = letters[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: letters.height
+        val digitTall = mainSize.toPx() * CAP_HEIGHT
+        val lettersTall = SMALL_SIZE.toPx() * CAP_HEIGHT
+        val gap = ((height - digitTall - lettersTall) / 3f).coerceIn(2.dp.toPx(), 6.dp.toPx())
+        val top = (height - (digitTall + gap + lettersTall)) / 2f
+        layout(width, height) {
+            digit.place((width - digit.width) / 2, (top + digitTall - digitBaseline).roundToInt())
+            letters.place((width - letters.width) / 2, (top + digitTall + gap + lettersTall - lettersBaseline).roundToInt())
+        }
+    }
+}
+
+/** How tall digits and capitals stand above the baseline, as a part of the font's size (Roboto's and Google Sans' about 0.71). */
+private const val CAP_HEIGHT = 0.71f
 
 /** The space bar's label (SPEC §3.9, §11): the keyboard's name, or the privacy state's icon with "Not learning". */
 @Composable
