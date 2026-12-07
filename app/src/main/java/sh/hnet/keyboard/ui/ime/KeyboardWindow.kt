@@ -48,7 +48,7 @@ import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
 val PREVIEW_ZONE = 24.dp
 
 /**
- * The keyboard's window (SPEC §2.1), top to bottom: the preview zone, the strip, the keys area and the system's navigation area, the ground (`surface-container`) continuing under it. Sizes are the default height's: a 48 dp strip and rows of 54 dp with 4 dp above and below in portrait, a 40 dp strip and rows at 0.7 of the pitch in landscape (§10.1). With a physical keyboard in use the keys are left out and the strip stays (§18).
+ * The keyboard's window (SPEC §2.1), top to bottom: the preview zone, the strip, the keys area and the system's navigation area, the ground (`surface-container`) continuing under it. Sizes are the default height's: a 48 dp strip and rows of 58 dp with 4 dp above and below in portrait, a 40 dp strip and rows at 0.7 of the pitch in landscape (§10.1). With a physical keyboard in use the keys are left out and the strip stays (§18).
  */
 @Composable
 fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown: Boolean, keysWanted: Boolean?, onKeys: () -> Unit, onOpenSettings: () -> Unit, autofill: List<AutofillChip> = emptyList()) {
@@ -61,7 +61,7 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
     val strip = if (short) STRIP_LANDSCAPE else STRIP
     val pitch = pitch(controller.settings.height, short)
     val density = LocalDensity.current
-    val measures = remember(density, pitch, strip, large) { keyboardMeasures(density, pitch, strip, large) }
+    val measures = remember(density, pitch, strip, large, short) { keyboardMeasures(density, pitch, strip, large, short) }
     Column(Modifier.fillMaxWidth()) {
         Spacer(Modifier.height(PREVIEW_ZONE))
         Column(
@@ -105,7 +105,7 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
     }
 }
 
-/** The row pitch for a height (SPEC §2.4), 0.7 of it on a phone in landscape (§10.1). */
+/** The row pitch for a height (SPEC §2.4), 0.75 of it on a phone in landscape (§10.1 had 0.7; owner, 7 Dec 2026: with the rows' 10 dp gap the keys were very low). */
 fun pitch(height: KeyHeight, short: Boolean): Dp = height.pitch.dp * (if (short) LANDSCAPE_FACTOR else 1f)
 
 /** The keys area's height: the panel's rows (four, or with the number row a fifth at 0.8, SPEC §3.8) with 4 dp above and below. */
@@ -115,9 +115,12 @@ fun keysHeight(controller: KeyboardController, pitch: Dp): Dp {
 }
 
 /** The keys area's measures in pixels (SPEC §2.4, §3.1, §3.4, §3.5, §9.2); the keyboard's and the Appearance page's preview. */
-fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Measures = with(density) {
+fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean, short: Boolean = false): Measures = with(density) {
+    val gapY = if (short) KEY_GAP_Y_LANDSCAPE else KEY_GAP_Y
     Measures(
-        metrics = Metrics(rowPitch = pitch.toPx(), sidePadding = PADDING.toPx(), topPadding = PADDING.toPx(), bottomPadding = PADDING.toPx(), gapX = KEY_GAP_X.toPx(), gapY = KEY_GAP_Y.toPx()),
+        metrics = Metrics(rowPitch = pitch.toPx(), sidePadding = PADDING.toPx(), topPadding = PADDING.toPx(), bottomPadding = PADDING.toPx(), gapX = KEY_GAP_X.toPx(), gapY = gapY.toPx()),
+        // Each orientation has its standard: Medium's keys carry the glyphs' own sizes, in landscape too (owner, 7 Dec 2026: there they shrank to 18 dp letters and 7 dp hints)
+        glyphScale = ((pitch - gapY) / (pitch(KeyHeight.MEDIUM, short) - gapY)).takeIf { it > 0f } ?: 1f,
         popup = PopupMetrics(cellHeight = 48.dp.toPx(), padding = 4.dp.toPx(), gap = 2.dp.toPx(), margin = 4.dp.toPx()),
         cell = 36.dp.toPx(),
         wideCell = 44.dp.toPx(),
@@ -207,12 +210,15 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
 
 private val STRIP = 48.dp
 private val STRIP_LANDSCAPE = 40.dp
-private const val LANDSCAPE_FACTOR = 0.7f
+private const val LANDSCAPE_FACTOR = 0.75f
 private val PADDING = 4.dp
 
 /** The gaps between the keys (owner, 6 Dec 2026, tried after the larger letters: 6 and 10 in place of SPEC §3.1's 4 and 8, smaller keys standing apart more); the touch areas still tile the keys area without gaps. */
 private val KEY_GAP_X = 6.dp
 private val KEY_GAP_Y = 10.dp
+
+/** Between the rows on a phone in landscape (owner, 7 Dec 2026: 10 dp of a 43.5 dp pitch left the keys very low, Gboard has about 4 there). */
+private val KEY_GAP_Y_LANDSCAPE = 4.dp
 private const val DEFAULT_ROWS = 4f
 /** Unfolded foldables and tablets: the smallest width from which a screen is large (SPEC §10.2). */
 const val LARGE_SCREEN_DP = 600

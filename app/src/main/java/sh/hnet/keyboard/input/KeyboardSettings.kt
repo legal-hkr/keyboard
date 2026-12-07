@@ -5,8 +5,32 @@ import sh.hnet.keyboard.layout.LanguageChoice
 /** Vibration on key press (SPEC §16.2): none, Android's keyboard vibration, or the keyboard's own light or strong click. */
 enum class Vibration { OFF, SYSTEM, LIGHT, STRONG }
 
-/** The keyboard's height (SPEC §2.4): five steps, each a row pitch in dp. */
-enum class KeyHeight(val pitch: Int) { EXTRA_SHORT(46), SHORT(50), MEDIUM(54), TALL(58), EXTRA_TALL(62) }
+/**
+ * The keys' row pitch in dp (SPEC §2.4). Three since v0.2.0 (owner, 7 Dec 2026: v0.1.0's Tall, 58, was the right size, the two lowest not needed): Short 54, Medium 58, Tall 62. Stored as [KeyHeight] names under new keys; [legacy] reads v0.1.0's five, whose names meant other heights.
+ */
+enum class KeyHeight(val pitch: Int) {
+    SHORT(54),
+    MEDIUM(58),
+    TALL(62);
+
+    companion object {
+        /** v0.1.0's stored or backed-up height (Extra short 46, Short 50, Medium 54, Tall 58, Extra tall 62): the nearest of the three. */
+        fun legacy(name: String): KeyHeight? = when (name) {
+            "EXTRA_SHORT", "SHORT", "MEDIUM" -> SHORT
+            "TALL" -> MEDIUM
+            "EXTRA_TALL" -> TALL
+            else -> null
+        }
+    }
+
+    /** This height under v0.1.0's name, written to a backup beside the new one, so v0.1.0 restores it too (review). */
+    val legacyName: String
+        get() = when (this) {
+            SHORT -> "MEDIUM"
+            MEDIUM -> "TALL"
+            TALL -> "EXTRA_TALL"
+        }
+}
 
 /**
  * The settings that change how the keys behave (SPEC §16.2), with their defaults; stored by [sh.hnet.keyboard.Preferences].

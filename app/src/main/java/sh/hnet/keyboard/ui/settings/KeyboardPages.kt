@@ -223,7 +223,7 @@ fun AppearanceScreen(onBack: () -> Unit) {
                     stringResource(R.string.title_height),
                     saved = heights.indexOf(settings.height).toFloat(),
                     range = 0f..heights.lastIndex.toFloat(),
-                    // Five stops: three between the ends
+                    // Three stops: one between the ends
                     steps = heights.size - 2,
                     valueText = { names[it.roundToInt().coerceIn(0, heights.lastIndex)] },
                     onChange = { value -> update { it.copy(height = heights[value.roundToInt().coerceIn(0, heights.lastIndex)]) } },
@@ -257,11 +257,9 @@ fun AppearanceScreen(onBack: () -> Unit) {
 /** The heights' names, in [KeyHeight]'s order. */
 private val heightNames: List<String>
     @Composable get() = listOf(
-        stringResource(R.string.label_height_extra_short),
         stringResource(R.string.label_height_short),
         stringResource(R.string.label_height_medium),
         stringResource(R.string.label_height_tall),
-        stringResource(R.string.label_height_extra_tall),
     )
 
 /** The Appearance row's summary: "Height: medium". */
@@ -270,11 +268,9 @@ fun lookSummary(settings: KeyboardSettings): String = stringResource(
     R.string.desc_settings_look,
     stringResource(
         when (settings.height) {
-            KeyHeight.EXTRA_SHORT -> R.string.label_height_extra_short_value
             KeyHeight.SHORT -> R.string.label_height_short_value
             KeyHeight.MEDIUM -> R.string.label_height_medium_value
             KeyHeight.TALL -> R.string.label_height_tall_value
-            KeyHeight.EXTRA_TALL -> R.string.label_height_extra_tall_value
         },
     ),
 )

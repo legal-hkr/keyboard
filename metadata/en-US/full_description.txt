@@ -18,7 +18,7 @@ Typing:
 - Symbols, and keypads for numbers, phone numbers, dates and PINs
 - A space bar trackpad that moves the cursor, with a second finger to select
 - An editing panel: select, copy, cut, paste and move the cursor
-- One-handed mode, a split keyboard on large screens, five heights
+- One-handed mode, a split keyboard on large screens, three heights
 - Password manager suggestions in the strip
 - With a physical keyboard: only the strip, with Alt+K to bring the keys back
 

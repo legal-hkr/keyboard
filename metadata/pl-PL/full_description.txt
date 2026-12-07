@@ -18,7 +18,7 @@ Pisanie:
 - Symbole oraz klawiatury do liczb, numerów telefonów, dat i kodów PIN
 - Gładzik na spacji do przesuwania kursora, a drugim palcem zaznaczanie tekstu
 - Panel edycji: zaznaczanie, kopiowanie, wycinanie, wklejanie i przesuwanie kursora
-- Tryb jednej ręki, klawiatura dzielona na dużych ekranach, pięć wysokości
+- Tryb jednej ręki, klawiatura dzielona na dużych ekranach, trzy wysokości
 - Propozycje menedżera haseł na pasku
 - Z klawiaturą fizyczną: tylko pasek, a klawisze wracają po naciśnięciu Alt+K
 

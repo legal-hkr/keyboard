@@ -933,12 +933,20 @@ class KeyboardControllerTest {
     }
 
     @Test
-    fun `the five heights give the keyboard's heights of SPEC 2-4`() {
+    fun `the three heights give the keyboard's heights (owner, 7 Dec 2026, SPEC 2-4 had five)`() {
         start(InputType.TYPE_CLASS_TEXT)
         // The keys area as the window sizes it, and the 48 dp strip
-        assertEquals(listOf(240f, 256f, 272f, 288f, 304f), KeyHeight.entries.map { keysHeight(controller, pitch(it, short = false)).value + 48f })
-        // A phone in landscape: 0.7 of the pitch (SPEC 10-1)
-        assertEquals(37.8f, pitch(KeyHeight.MEDIUM, short = true).value, 0.001f)
+        assertEquals(listOf(272f, 288f, 304f), KeyHeight.entries.map { keysHeight(controller, pitch(it, short = false)).value + 48f })
+        // A phone in landscape: 0.75 of the pitch (owner, 7 Dec 2026; SPEC 10-1 had 0.7)
+        assertEquals(43.5f, pitch(KeyHeight.MEDIUM, short = true).value, 0.001f)
+        // The glyphs: their own sizes at each orientation's Medium, scaled with the keys' height (10 dp between rows in portrait, 4 in landscape)
+        val density = androidx.compose.ui.unit.Density(1f)
+        fun scale(height: KeyHeight, short: Boolean) = sh.hnet.keyboard.ui.ime.keyboardMeasures(density, pitch(height, short), androidx.compose.ui.unit.Dp(40f), large = false, short = short).glyphScale
+        assertEquals(1f, scale(KeyHeight.MEDIUM, false), 0.001f)
+        assertEquals(1f, scale(KeyHeight.MEDIUM, true), 0.001f)
+        assertEquals(44f / 48f, scale(KeyHeight.SHORT, false), 0.001f)
+        assertEquals(52f / 48f, scale(KeyHeight.TALL, false), 0.001f)
+        assertEquals(36.5f / 39.5f, scale(KeyHeight.SHORT, true), 0.001f)
     }
 
     // Suggestions (stage 2c)

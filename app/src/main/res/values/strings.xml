@@ -153,16 +153,12 @@
     <string name="title_sample">Preview</string>
     <string name="desc_settings_look">Height: %1$s</string>
     <string name="title_height">Keyboard height</string>
-    <string name="label_height_extra_short">Extra short</string>
     <string name="label_height_short">Short</string>
     <string name="label_height_medium">Medium</string>
     <string name="label_height_tall">Tall</string>
-    <string name="label_height_extra_tall">Extra tall</string>
-    <string name="label_height_extra_short_value">extra short</string>
     <string name="label_height_short_value">short</string>
     <string name="label_height_medium_value">medium</string>
     <string name="label_height_tall_value">tall</string>
-    <string name="label_height_extra_tall_value">extra tall</string>
     <string name="title_one_handed_side">One-handed side</string>
     <string name="label_left">Left</string>
     <string name="label_right">Right</string>

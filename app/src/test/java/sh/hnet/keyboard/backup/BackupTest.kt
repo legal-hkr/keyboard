@@ -114,9 +114,27 @@ class BackupTest {
     }
 
     @Test
+    fun `v0_1_0's heights are read as the nearest of the three, the new ones as they are (owner, 7 Dec 2026)`() {
+        val written = sample.settings!!
+        assertEquals("TALL", written.keyHeight)
+        // v0.1.0's name too, for a restore there: the new Tall (62) was its Extra tall
+        assertEquals("EXTRA_TALL", written.height)
+        fun height(old: String?, new: String? = null) = restore(sample.copy(settings = written.copy(height = old, keyHeight = new))).settings.height
+        // v0.1.0's Tall (58) is the standard now, its Extra tall (62) the new Tall, its lower ones the new Short
+        assertEquals(KeyHeight.MEDIUM, height("TALL"))
+        assertEquals(KeyHeight.TALL, height("EXTRA_TALL"))
+        assertEquals(KeyHeight.SHORT, height("EXTRA_SHORT"))
+        assertEquals(KeyHeight.SHORT, height("MEDIUM"))
+        assertEquals(KeyHeight.MEDIUM, height(null))
+        assertEquals(KeyHeight.MEDIUM, height("HUGE"))
+        // The new field wins
+        assertEquals(KeyHeight.TALL, height("TALL", "TALL"))
+    }
+
+    @Test
     fun `values this version can't use give their defaults`() {
         val backup = sample.copy(
-            settings = sample.settings!!.copy(longPressDelay = 250, vibration = "BUZZ", height = "HUGE", oneHandedSide = "MIDDLE"),
+            settings = sample.settings!!.copy(longPressDelay = 250, vibration = "BUZZ", height = "HUGE", keyHeight = "HUGE", oneHandedSide = "MIDDLE"),
             languages = listOf(BackupLanguage("pl"), BackupLanguage("pl", "other"), BackupLanguage(""), BackupLanguage("fr")),
         )
         val restored = restore(backup)

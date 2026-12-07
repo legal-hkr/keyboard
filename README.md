@@ -39,7 +39,7 @@ The keyboard keeps everything on the phone. Its dictionaries are bundled with th
 - **Symbols and keypads**: Two pages of symbols, and keypads for numbers, phone numbers, dates and PINs, as each field asks
 - **Trackpad**: Hold or slide the space bar to move the cursor; a second finger selects
 - **Editing panel**: Select, select all, copy, cut, paste, and move the cursor, also to a line’s or the text’s start and end
-- **Sizes**: Five heights, one-handed mode on either side, a split keyboard on large screens
+- **Sizes**: Three heights, one-handed mode on either side, a split keyboard on large screens
 - **Password managers**: Their suggestions in the strip while the field is empty
 - **Physical keyboards**: Only the strip is shown; Alt+K brings the keys back
 

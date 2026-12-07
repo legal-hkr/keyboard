@@ -81,7 +81,10 @@ class Preferences(context: Context) {
     private val longPressKey = longPreferencesKey("long_press_delay")
     private val vibrationKey = stringPreferencesKey("vibration")
     private val soundKey = booleanPreferencesKey("key_sound")
-    private val heightKey = stringPreferencesKey("height")
+    private val heightKey = stringPreferencesKey("key_height")
+
+    /** v0.1.0's height, its names meaning other heights ([KeyHeight.legacy]); removed at the next write of the settings. */
+    private val legacyHeightKey = stringPreferencesKey("height")
     private val splitKey = booleanPreferencesKey("split")
     private val languagesKey = stringPreferencesKey("languages")
     private val rememberPerAppKey = booleanPreferencesKey("remember_language_per_app")
@@ -113,6 +116,7 @@ class Preferences(context: Context) {
         prefs.keep(vibrationKey, next.vibration.name, defaults.vibration.name)
         prefs.keep(soundKey, next.sound, defaults.sound)
         prefs.keep(heightKey, next.height.name, defaults.height.name)
+        prefs.remove(legacyHeightKey)
         prefs.keep(splitKey, next.split, defaults.split)
         prefs.keep(languagesKey, encodeLanguages(next.languages), encodeLanguages(defaults.languages))
         prefs.keep(rememberPerAppKey, next.rememberPerApp, defaults.rememberPerApp)
@@ -158,7 +162,7 @@ class Preferences(context: Context) {
             longPressMs = prefs[longPressKey]?.let { (it.coerceIn(LONG_PRESS_MIN, LONG_PRESS_MAX) / LONG_PRESS_STEP) * LONG_PRESS_STEP } ?: defaults.longPressMs,
             vibration = prefs[vibrationKey]?.let { name -> Vibration.entries.firstOrNull { it.name == name } } ?: defaults.vibration,
             sound = prefs[soundKey] ?: defaults.sound,
-            height = prefs[heightKey]?.let { name -> KeyHeight.entries.firstOrNull { it.name == name } } ?: defaults.height,
+            height = prefs[heightKey]?.let { name -> KeyHeight.entries.firstOrNull { it.name == name } } ?: prefs[legacyHeightKey]?.let(KeyHeight::legacy) ?: defaults.height,
             split = prefs[splitKey] ?: defaults.split,
             // A list that can't be read, or an empty one, is the default list
             languages = prefs[languagesKey]?.let(::decodeLanguages) ?: defaults.languages,

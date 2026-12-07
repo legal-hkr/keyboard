@@ -56,6 +56,8 @@ import sh.hnet.keyboard.suggest.Suggestions
  */
 data class Measures(
     val metrics: Metrics,
+    /** The glyphs on the keys: their sizes over those at the orientation's standard height (Medium), as the keys' height is to its keys' (owner, 7 Dec 2026). */
+    val glyphScale: Float = 1f,
     val popup: PopupMetrics,
     /** A popup cell's width: 36 dp, a word's (the domains) 44. */
     val cell: Float,

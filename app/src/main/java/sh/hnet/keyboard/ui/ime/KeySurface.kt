@@ -29,9 +29,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -154,12 +156,16 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
         // An empty slot (a keypad's sign the field doesn't take) draws nothing and has no node: the places follow the drawn keys (review)
         val drawn = geometry.keys.filter { it.key.style != KeyStyle.EMPTY }
         val dim = popupDim(controller)
+        // The glyphs on the keys follow the keys' height (owner, 7 Dec 2026: at v0.1.0's Medium the letters ran into the corner hints): their sizes are right at the orientation's standard height (Medium) and scale with the key, up and down
+        val scale = measures.glyphScale
         Layout(
             modifier = Modifier.dimmed(dim),
             content = {
-                for (box in drawn) {
-                    key(controller.panel, box.key.id) {
-                        KeyView(box, controller.pressed[box.key.id] == true, look)
+                CompositionLocalProvider(LocalGlyphScale provides scale) {
+                    for (box in drawn) {
+                        key(controller.panel, box.key.id) {
+                            KeyView(box, controller.pressed[box.key.id] == true, look)
+                        }
                     }
                 }
             },
@@ -298,25 +304,25 @@ private fun KeyContent(key: Key, look: KeyLook, color: Color) {
         KeyKind.EDIT -> EditContent(key.text, color)
         else -> Box(Modifier.fillMaxSize()) {
             // A word (`?123`) is smaller than a letter, so its stroke in the letters' weight came out thinner (owner, 6 Dec 2026): Medium, as M3's labels
-            val main = @Composable { KeyText(label(key.label), labelSize(key.labelSize), color, style = if (key.labelSize == LabelSize.WORD) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.headlineSmall) }
+            val main = @Composable { KeyText(label(key.label), labelSize(key.labelSize).scaled(), color, style = if (key.labelSize == LabelSize.WORD) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.headlineSmall) }
             val sub = key.sub
             if (sub == null) {
                 Box(Modifier.align(Alignment.Center)) { main() }
             } else {
-                KeypadLabel(main, labelSize(key.labelSize)) { KeyText(sub, SMALL_SIZE, MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+                KeypadLabel(main, labelSize(key.labelSize).scaled(), SMALL_SIZE.scaled()) { KeyText(sub, SMALL_SIZE.scaled(), MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
             }
             key.hint?.let {
-                KeyText(it, SMALL_SIZE, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp), MaterialTheme.typography.labelSmall)
+                KeyText(it, SMALL_SIZE.scaled(), MaterialTheme.colorScheme.onSurfaceVariant, Modifier.align(Alignment.TopEnd).padding(top = 2.dp.scaled(), end = 4.dp.scaled()), MaterialTheme.typography.labelSmall)
             }
         }
     }
 }
 
 /**
- * A phone key's digit with its letters under it, placed by their baselines rather than as two lines of text (owner, 7 Dec 2026: with 10 dp between the rows the letters were cut off at the key's bottom): digits and capitals have nothing below the baseline and less above them than a line's ascent, so the glyphs themselves – the digit's top to the letters' baseline, about 31 dp – are centered, the gap between them 2 to 6 dp as the key's height allows. The sizes stay.
+ * A phone key's digit with its letters under it, placed by their baselines rather than as two lines of text (owner, 7 Dec 2026: with 10 dp between the rows the letters were cut off at the key's bottom): digits and capitals have nothing below the baseline and less above them than a line's ascent, so the glyphs themselves – the digit's top to the letters' baseline, about 31 dp at the standard height – are centered, the gap between them 2 to 6 dp as the key's height allows. The sizes are the keys' own, scaled with their height ([LocalGlyphScale]).
  */
 @Composable
-private fun KeypadLabel(main: @Composable () -> Unit, mainSize: Dp, sub: @Composable () -> Unit) {
+private fun KeypadLabel(main: @Composable () -> Unit, mainSize: Dp, subSize: Dp, sub: @Composable () -> Unit) {
     Layout(contents = listOf(main, sub), modifier = Modifier.fillMaxSize()) { (mainMeasurables, subMeasurables), constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val digit = mainMeasurables.first().measure(loose)
@@ -326,7 +332,7 @@ private fun KeypadLabel(main: @Composable () -> Unit, mainSize: Dp, sub: @Compos
         val digitBaseline = digit[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: digit.height
         val lettersBaseline = letters[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: letters.height
         val digitTall = mainSize.toPx() * CAP_HEIGHT
-        val lettersTall = SMALL_SIZE.toPx() * CAP_HEIGHT
+        val lettersTall = subSize.toPx() * CAP_HEIGHT
         val gap = ((height - digitTall - lettersTall) / 3f).coerceIn(2.dp.toPx(), 6.dp.toPx())
         val top = (height - (digitTall + gap + lettersTall)) / 2f
         layout(width, height) {
@@ -353,10 +359,10 @@ private fun SpaceLabel(look: KeyLook, color: Color) {
     Crossfade(icon to text, animationSpec = MaterialTheme.motionScheme.fastEffectsSpec()) { (shownIcon, shownText) ->
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             if (shownIcon != null) {
-                Icon(painterResource(shownIcon), contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
+                Icon(painterResource(shownIcon), contentDescription = null, tint = color, modifier = Modifier.size(16.dp.scaled()))
+                Spacer(Modifier.width(4.dp.scaled()))
             }
-            KeyText(shownText, 12.dp, color, style = MaterialTheme.typography.labelMedium)
+            KeyText(shownText, 12.dp.scaled(), color, style = MaterialTheme.typography.labelMedium)
         }
     }
 }
@@ -364,7 +370,7 @@ private fun SpaceLabel(look: KeyLook, color: Color) {
 @Composable
 private fun KeyIcon(@DrawableRes icon: Int, color: Color) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(KEY_ICON_SIZE))
+        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(KEY_ICON_SIZE.scaled()))
     }
 }
 
@@ -393,8 +399,8 @@ private fun EditContent(command: String, color: Color) {
         return
     }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-        KeyText(label, 12.dp, color, style = MaterialTheme.typography.labelMedium)
+        Icon(painterResource(icon), contentDescription = null, tint = color, modifier = Modifier.size(24.dp.scaled()))
+        KeyText(label, 12.dp.scaled(), color, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -457,6 +463,13 @@ private val WORD_SIZE = 14.dp
 
 /** A key's icon (Shift, Delete, the action): larger than the SPEC's 24 dp, filling the key as the letters do (owner, 6 Dec 2026). */
 private val KEY_ICON_SIZE = 30.dp
+
+/** How much the glyphs on the keys are scaled: the keys' height over the standard one's ([KeySurface]); 1 outside the keys (the key preview and the popup keep their sizes in their own fixed bubbles). */
+private val LocalGlyphScale = compositionLocalOf { 1f }
+
+/** A size on a key, scaled with the key's height. */
+@Composable
+private fun Dp.scaled(): Dp = this * LocalGlyphScale.current
 
 /** The corner hint and a phone key's letters. */
 private val SMALL_SIZE = 12.dp
