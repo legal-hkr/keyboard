@@ -246,8 +246,9 @@ private fun KeyView(box: KeyBox, pressed: Boolean, look: KeyLook) {
             Style(disabled.disabledContainerColor, disabled.disabledContainerColor, disabled.disabledContentColor, 16.dp, 16.dp)
         }
         key.style == KeyStyle.FUNCTION -> Style(scheme.secondaryContainer, scheme.secondaryContainer, scheme.onSecondaryContainer, 16.dp, null)
-        key.style == KeyStyle.SPACE -> Style(keyColor, scheme.secondaryContainer, scheme.onSurfaceVariant, null, 16.dp)
-        key.style == KeyStyle.ACTION -> Style(scheme.primary, scheme.primary, scheme.onPrimary, 16.dp, null)
+        // The space bar shaped as the function keys, the action key full round, as the space bar was (owner, 7 Dec 2026; SPEC §3.2 had them the other way)
+        key.style == KeyStyle.SPACE -> Style(keyColor, scheme.secondaryContainer, scheme.onSurfaceVariant, 16.dp, null)
+        key.style == KeyStyle.ACTION -> Style(scheme.primary, scheme.primary, scheme.onPrimary, null, 16.dp)
         else -> Style(keyColor, scheme.secondaryContainer, scheme.onSurface, 8.dp, null)
     }
     val half = with(LocalDensity.current) { (box.visual.height / 2).toDp() }
