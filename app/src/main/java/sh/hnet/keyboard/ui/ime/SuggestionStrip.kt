@@ -5,6 +5,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -58,10 +68,9 @@ import sh.hnet.keyboard.ime.KeyboardController
 import sh.hnet.keyboard.ime.Removal
 import sh.hnet.keyboard.suggest.Suggestion
 import sh.hnet.keyboard.ui.components.TooltipIconButton
-import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
 
 /**
- * The strip while a word is being typed or a correction can be undone (SPEC §6.1–§6.3): the tools button, then three equal slots. Left the typed word (or, right after a correction, the typed word with `undo`), middle what space puts in (in the pill when it changes the word), right the next best; a tap puts a slot's word in. The tools button shows the tools row instead until the next letter.
+ * The strip while a word is being typed or a correction can be undone (SPEC §6.1–§6.3), after the window's tools button: three equal slots. Left the typed word (or, right after a correction, the typed word with `undo`), middle what space puts in (in the pill when it changes the word), right the next best; a tap puts a slot's word in. The tools button shows the tools row instead until the next letter.
  */
 @Composable
 fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: State<Float>) {
@@ -75,50 +84,38 @@ fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: State<Float
     } else {
         listOf(suggestions.left, suggestions.middle, suggestions.right)
     }
-    // A learned word's long press: the strip asks before forgetting it (SPEC §6.5; inline: a dialog from a keyboard sits over the app and loses the field)
-    controller.removing?.let { removal ->
-        RemoveQuestion(removal, height, dim, onCancel = controller::cancelRemove, onRemove = controller::confirmRemove)
-        return
-    }
-    val toolsButton = @Composable {
-        TooltipIconToggleButton(
-            R.drawable.ic_grid_view,
-            stringResource(R.string.tooltip_tools),
-            checked = false,
-            onCheckedChange = { controller.toolsShown = true },
-            colors = IconButtonDefaults.iconToggleButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-        )
-    }
-    // A text copied in the last minute, in place of the predictions until a letter is typed (SPEC §7.3, owner 7 Dec 2026), not over a correction's undo offer (review); centered where the middle suggestion is, between the buttons (owner, 7 Dec 2026)
-    controller.freshCopy?.takeIf { suggestions.middle == null && undo == null }?.let { fresh ->
-        Row(Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim), verticalAlignment = Alignment.CenterVertically) {
-            toolsButton()
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { FreshCopyChip(controller, fresh) }
-            if (controller.voiceInput) VoiceButton(controller)
-        }
-        return
-    }
+    // The tools button is the window's (KeyboardWindow's ToolsToggle), kept across the strips so its icon can turn (owner, 7 Dec 2026)
     Row(
-        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
+        modifier = Modifier.fillMaxWidth().height(height).padding(end = 4.dp).dimmed(dim),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        toolsButton()
-        Row(Modifier.weight(1f).fillMaxHeight(), verticalAlignment = Alignment.CenterVertically) {
-            slots.forEachIndexed { index, slot ->
-                if (index > 0) {
-                    // A line between two words, as Gboard's (owner, 6 Dec 2026); none beside an empty slot. Its place is kept either way, so the slots stay equal
-                    Box(Modifier.width(DIVIDER_WIDTH).height(DIVIDER_HEIGHT)) {
-                        if (slot != null && slots[index - 1] != null) VerticalDivider(thickness = DIVIDER_WIDTH)
+        // A text copied in the last minute, in place of the predictions until a letter is typed (SPEC §7.3, owner 7 Dec 2026), not over a correction's undo offer (review), centered where the middle suggestion is (owner); the two crossfade (owner, 7 Dec 2026)
+        val fresh = controller.freshCopy?.takeIf { suggestions.middle == null && undo == null }
+        val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        AnimatedContent(fresh, Modifier.weight(1f).fillMaxHeight(), transitionSpec = { stripFade(effects) }, contentKey = { it != null }, label = "fresh copy") { copy ->
+            if (copy != null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { FreshCopyChip(controller, copy) }
+            } else {
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    slots.forEachIndexed { index, slot ->
+                        if (index > 0) {
+                            // A line between two words, as Gboard's (owner, 6 Dec 2026); none beside an empty slot. Its place is kept either way, so the slots stay equal
+                            Box(Modifier.width(DIVIDER_WIDTH).height(DIVIDER_HEIGHT)) {
+                                if (slot != null && slots[index - 1] != null) VerticalDivider(thickness = DIVIDER_WIDTH)
+                            }
+                        }
+                        // As tall as the tools button, not the strip (owner, 6 Dec 2026)
+                        Slot(slot, undo = index == 0 && undo != null && slot?.word == undo.original, onPick = controller::pick, onHold = controller::askRemove, modifier = Modifier.weight(1f).height(SLOT_HEIGHT))
                     }
                 }
-                // As tall as the tools button, not the strip (owner, 6 Dec 2026)
-                Slot(slot, undo = index == 0 && undo != null && slot?.word == undo.original, onPick = controller::pick, onHold = controller::askRemove, modifier = Modifier.weight(1f).height(SLOT_HEIGHT))
             }
         }
-        // Voice input at the strip's end, as in the tools (owner, 7 Dec 2026)
-        if (controller.voiceInput) VoiceButton(controller)
     }
 }
+
+/** The strip's contents crossfading (owner, 7 Dec 2026) on [spec] (M3's fast effects spring), the size not animated (the window's height doesn't move in steps). */
+internal fun AnimatedContentTransitionScope<*>.stripFade(spec: FiniteAnimationSpec<Float>): ContentTransform =
+    fadeIn(spec) togetherWith fadeOut(spec) using SizeTransform(clip = false) { _, _ -> snap() }
 
 /** The Voice input tool (SPEC §15) at a strip's end: on the keys' color, as the fresh copy's chip (owner, 7 Dec 2026). */
 @Composable
@@ -139,23 +136,16 @@ internal fun stripSurface(): Color = if (isSystemInDarkTheme()) MaterialTheme.co
 class AutofillChip(val view: View, val pinned: Boolean)
 
 /**
- * The password manager's offers (SPEC §6.8, Board 09): the tools button, then its chips 8 dp apart in a row that scrolls sideways, the pinned ones after it, always in sight (review); the manager draws each chip in the keyboard's style. The row is Android's own `HorizontalScrollView`, as `androidx.autofill` shows it: the chips are the manager's surfaces over the window, clipped by the views they're in, which Compose's scrolling isn't (review: they slid over the tools button). They don't fade under a popup, so they hide while one is open or a key's bubble shows (both may rise over the strip).
+ * The password manager's offers (SPEC §6.8, Board 09), after the window's tools button: its chips 8 dp apart in a row that scrolls sideways, the pinned ones after it, always in sight (review); the manager draws each chip in the keyboard's style. The row is Android's own `HorizontalScrollView`, as `androidx.autofill` shows it: the chips are the manager's surfaces over the window, clipped by the views they're in, which Compose's scrolling isn't (review: they slid over the tools button). They don't fade under a popup, so they hide while one is open or a key's bubble shows (both may rise over the strip).
  */
 @Composable
 fun AutofillStrip(controller: KeyboardController, chips: List<AutofillChip>, height: Dp, dim: State<Float>) {
     val hidden = controller.popup != null || controller.preview != null || controller.emojiTones != null
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     Row(
-        modifier = Modifier.fillMaxWidth().height(height).padding(horizontal = 4.dp).dimmed(dim),
+        modifier = Modifier.fillMaxWidth().height(height).padding(end = 4.dp).dimmed(dim),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TooltipIconToggleButton(
-            R.drawable.ic_grid_view,
-            stringResource(R.string.tooltip_tools),
-            checked = false,
-            onCheckedChange = { controller.toolsShown = true },
-            colors = IconButtonDefaults.iconToggleButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
-        )
         AndroidView(
             factory = { context ->
                 LinearLayout(context).apply {
@@ -236,7 +226,7 @@ private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit,
 
 /** "Remove word from learned words?" (or "Stop suggesting second after first?" for a prediction) with Cancel and Remove (SPEC §6.5: one line, the card pair's buttons). */
 @Composable
-private fun RemoveQuestion(removal: Removal, height: Dp, dim: State<Float>, onCancel: () -> Unit, onRemove: () -> Unit) {
+internal fun RemoveQuestion(removal: Removal, height: Dp, dim: State<Float>, onCancel: () -> Unit, onRemove: () -> Unit) {
     val word = stringResource(R.string.msg_remove_learned_word)
     val pair = stringResource(R.string.msg_remove_prediction)
     val text = remember(word, pair, removal) {

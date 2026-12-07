@@ -1,8 +1,28 @@
 package sh.hnet.keyboard.ui.ime
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,20 +37,38 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import sh.hnet.keyboard.R
@@ -80,33 +118,74 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
             val clipboard = controller.panel == PanelKind.CLIPBOARD
             // The emoji search's query and results (SPEC §12.3), else over the emoji panel its search pill (§12.1)
             // Only with the keys shown: over a physical keyboard the tools stay (review)
-            if (controller.emojiQuery != null && keysShown) {
-                EmojiQueryStrip(controller, strip, popupDim(controller))
-            } else if (controller.panel == PanelKind.EMOJI && keysShown) {
-                EmojiSearchPill(controller, strip, popupDim(controller))
-            } else if (offers && !controller.toolsShown && !clipboard) {
-                AutofillStrip(controller, autofill, strip, popupDim(controller))
-            } else if (suggesting && !controller.toolsShown && !clipboard) {
-                SuggestionStrip(controller, strip, popupDim(controller))
-            } else Strip(
+            val kind = when {
+                controller.emojiQuery != null && keysShown -> StripKind.QUERY
+                controller.panel == PanelKind.EMOJI && keysShown -> StripKind.PILL
+                // A learned word's long press: the strip asks before forgetting it (SPEC §6.5)
+                controller.removing != null && suggesting && !controller.toolsShown && !clipboard -> StripKind.REMOVE
+                offers && !controller.toolsShown && !clipboard -> StripKind.AUTOFILL
+                suggesting && !controller.toolsShown && !clipboard -> StripKind.SUGGESTIONS
+                else -> StripKind.TOOLS
+            }
+            val dim = popupDim(controller)
+            // The tools button where the tools stand in for the suggestions or the offers, one for all of them, so its icon turns into ✕ and back (owner, 7 Dec 2026); not while the clipboard's panel shows the tools (review: it couldn't bring the suggestions back)
+            val toolsButton = (suggesting || offers) && !clipboard && kind in TOOLS_BUTTON
+            val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            val spatial = MaterialTheme.motionScheme.fastSpatialSpec<IntSize>()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // Coming and going with its width, so the strip beside it doesn't jump (review)
+                AnimatedVisibility(toolsButton, enter = fadeIn(effects) + expandHorizontally(spatial), exit = fadeOut(effects) + shrinkHorizontally(spatial)) {
+                    ToolsToggle(checked = kind == StripKind.TOOLS, onToggle = { controller.toolsShown = kind != StripKind.TOOLS }, dim)
+                }
+                // The strip's contents crossfade; the tools come out of their button one by one and go back in reverse (owner, 7 Dec 2026)
+                AnimatedContent(
+                    kind,
+                    Modifier.weight(1f),
+                    transitionSpec = {
+                        when {
+                            // The emoji search's two rows and the password manager's chips (its surfaces take no fade) change at once (review)
+                            initialState in INSTANT || targetState in INSTANT -> EnterTransition.None togetherWith ExitTransition.None using SizeTransform(clip = true) { _, _ -> snap() }
+                            targetState == StripKind.TOOLS -> EnterTransition.None togetherWith fadeOut(effects) using SizeTransform(clip = false) { _, _ -> snap() }
+                            initialState == StripKind.TOOLS -> fadeIn(effects) togetherWith ExitTransition.KeepUntilTransitionsFinished using SizeTransform(clip = false) { _, _ -> snap() }
+                            else -> stripFade(effects)
+                        }
+                    },
+                    label = "strip",
+                ) { shown ->
+                    // Leaving, no longer tapped: a touch meant for the new strip doesn't reach the tools going back (review)
+                    val motion = this
+                    val leaving = transition.targetState != EnterExitState.Visible
+                    Box(Modifier.pointerInput(leaving) { if (leaving) awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }) {
+                    when (shown) {
+                        StripKind.QUERY -> EmojiQueryStrip(controller, strip, dim)
+                        StripKind.PILL -> EmojiSearchPill(controller, strip, dim)
+                        // The question as it was asked, still there while it fades out after Cancel or Remove (review)
+                        StripKind.REMOVE -> remember { controller.removing }?.let { removal -> RemoveQuestion(removal, strip, dim, onCancel = controller::cancelRemove, onRemove = controller::confirmRemove) }
+                        StripKind.AUTOFILL -> AutofillStrip(controller, autofill, strip, dim)
+                        StripKind.SUGGESTIONS -> SuggestionStrip(controller, strip, dim)
+                        StripKind.TOOLS -> Strip(
                 height = strip,
-                // Not while the clipboard's panel shows the tools: the button couldn't bring the suggestions back (review)
-                tools = (suggesting || offers).takeIf { it && !clipboard },
-                onTools = { controller.toolsShown = false },
+                motion = motion,
                 editing = editing,
                 clipboard = clipboard,
                 oneHanded = controller.oneHanded.on.takeIf { !large },
                 unlocked = unlocked,
-                dim = popupDim(controller),
+                dim = dim,
                 keysWanted = keysWanted,
                 onKeys = onKeys,
                 onEditing = controller::toggleEditing,
                 onClipboard = controller::toggleClipboard,
-                voice = controller.voiceInput,
-                onVoice = { controller.onVoiceInput() },
                 onOneHanded = controller::toggleOneHanded,
                 onOpenSettings = onOpenSettings,
             )
+                    }
+                    }
+                }
+                // Voice input at the strip's end, one for the suggestions and the tools, so it stays put while they change (owner, 7 Dec 2026)
+                AnimatedVisibility(controller.voiceInput && kind in VOICE, enter = fadeIn(effects) + expandHorizontally(spatial), exit = fadeOut(effects) + shrinkHorizontally(spatial)) {
+                    Box(Modifier.padding(end = 4.dp).dimmed(dim)) { VoiceButton(controller) }
+                }
+            }
             // With a physical keyboard the keys stay hidden, but the editing panel opens from its tool
             if (keysShown || editing || clipboard) {
                 // The keys follow their layout's direction, not the phone's language (all shipped layouts run left to right)
@@ -157,10 +236,10 @@ fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean, sho
 }
 
 /**
- * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, Settings then Voice input (where there is one; owner, 7 Dec 2026) last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
+ * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row (after the window's tools button where it stands in for the suggestions, before the window's Voice input), spaced evenly from the start to the end, Settings last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boolean, clipboard: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onClipboard: () -> Unit, voice: Boolean, onVoice: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, motion: AnimatedVisibilityScope, editing: Boolean, clipboard: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onClipboard: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toggleColors = IconButtonDefaults.iconToggleButtonColors(
         contentColor = scheme.onSurfaceVariant,
@@ -173,18 +252,15 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // The tools shown in place of the suggestions: the tools button, checked, goes back to them (SPEC §6.1)
-        if (tools != null) {
-            TooltipIconToggleButton(
-                R.drawable.ic_grid_view,
-                stringResource(R.string.tooltip_tools),
-                checked = true,
-                onCheckedChange = { onTools() },
-                colors = toggleColors,
-            )
+        // Each tool's place among those shown, for the order they come and go in (fixed, not counted while composing; review); from the start whatever the phone's direction (review)
+        val shown = listOf(keysWanted != null, true, true, oneHanded != null, unlocked)
+        val count = shown.count { it }
+        val sign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1 else -1
+        val tool = @Composable { slot: Int, content: @Composable () -> Unit ->
+            Box(motion.toolMotion(shown.take(slot).count { it }, count, sign)) { content() }
         }
         // Only over a physical keyboard: its keys on screen too (Alt+K)
-        if (keysWanted != null) {
+        if (keysWanted != null) tool(0) {
             TooltipIconToggleButton(
                 R.drawable.ic_keyboard,
                 stringResource(R.string.tooltip_keys),
@@ -194,6 +270,7 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
             )
         }
         // The tools in SPEC §7.1's order: Clipboard first
+        tool(1) {
         TooltipIconToggleButton(
             R.drawable.ic_content_paste,
             stringResource(R.string.tooltip_clipboard),
@@ -201,6 +278,8 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
             onCheckedChange = { onClipboard() },
             colors = toggleColors,
         )
+        }
+        tool(2) {
         TooltipIconToggleButton(
             R.drawable.ic_open_with,
             stringResource(R.string.tooltip_editing),
@@ -208,8 +287,9 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
             onCheckedChange = { onEditing() },
             colors = toggleColors,
         )
+        }
         // Not on large screens, where the keyboard splits instead (SPEC §10.3)
-        if (oneHanded != null) {
+        if (oneHanded != null) tool(3) {
             TooltipIconToggleButton(
                 R.drawable.ic_back_hand,
                 stringResource(R.string.tooltip_one_handed),
@@ -218,7 +298,7 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
                 colors = toggleColors,
             )
         }
-        if (unlocked) {
+        if (unlocked) tool(4) {
             TooltipIconButton(
                 R.drawable.ic_settings,
                 stringResource(R.string.tooltip_settings),
@@ -226,12 +306,64 @@ private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boo
                 colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.onSurfaceVariant),
             )
         }
-        // Only where a voice input method is on the phone (SPEC §15): it takes over, Android brings this keyboard back; the last, on the strip's surface color (owner, 7 Dec 2026)
-        if (voice) {
-            TooltipIconButton(R.drawable.ic_mic, stringResource(R.string.tooltip_voice_input), onClick = onVoice, colors = IconButtonDefaults.iconButtonColors(containerColor = stripSurface(), contentColor = scheme.onSurfaceVariant))
+    }
+}
+
+/** What the strip shows: the emoji search's query or its pill, a removal's question, the password manager's offers, the suggestions, or the tools. */
+private enum class StripKind { QUERY, PILL, REMOVE, AUTOFILL, SUGGESTIONS, TOOLS }
+
+/** The strips that change at once: the emoji search's two rows, the password manager's chips. */
+private val INSTANT = setOf(StripKind.QUERY, StripKind.AUTOFILL)
+
+/** The strips Voice input stands beside (SPEC §15): the suggestions and the tools. */
+private val VOICE = setOf(StripKind.SUGGESTIONS, StripKind.TOOLS)
+
+/** The strips the tools button stands beside. */
+private val TOOLS_BUTTON = setOf(StripKind.AUTOFILL, StripKind.SUGGESTIONS, StripKind.TOOLS)
+
+/**
+ * The tools button (SPEC §6.1): the tools in place of the suggestions or the offers, and back; its icon turns into ✕ while the tools show (owner, 7 Dec 2026), a quarter turn as it crossfades, on M3's fast spatial spring.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ToolsToggle(checked: Boolean, onToggle: () -> Unit, dim: State<Float>) {
+    val scheme = MaterialTheme.colorScheme
+    val turn by animateFloatAsState(if (checked) 1f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "tools")
+    val label = stringResource(R.string.tooltip_tools)
+    Box(Modifier.padding(start = 4.dp).dimmed(dim)) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+            tooltip = { PlainTooltip { Text(label) } },
+            state = rememberTooltipState(),
+        ) {
+            IconToggleButton(
+                checked = checked,
+                onCheckedChange = { onToggle() },
+                colors = IconButtonDefaults.iconToggleButtonColors(contentColor = scheme.onSurfaceVariant, checkedContainerColor = scheme.secondaryContainer, checkedContentColor = scheme.onSecondaryContainer),
+                shapes = IconButtonDefaults.toggleableShapes(checkedShape = CircleShape),
+                modifier = Modifier.semantics { contentDescription = label },
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_grid_view), contentDescription = null, modifier = Modifier.graphicsLayer { alpha = (1f - turn).coerceIn(0f, 1f); rotationZ = turn * 90f })
+                    Icon(painterResource(R.drawable.ic_close), contentDescription = null, modifier = Modifier.graphicsLayer { alpha = turn.coerceIn(0f, 1f); rotationZ = (turn - 1f) * 90f })
+                }
+            }
         }
     }
 }
+
+/** A tool coming out of the tools button and going back into it, one after another (owner, 7 Dec 2026): from the start, growing and fading in; the last one out the first back. */
+private fun AnimatedVisibilityScope.toolMotion(index: Int, count: Int, sign: Int): Modifier {
+    val enter = index * STAGGER_MS
+    val exit = (count - 1 - index).coerceAtLeast(0) * STAGGER_MS
+    return Modifier.animateEnterExit(
+        enter = fadeIn(tween(TOOL_MS, enter)) + scaleIn(tween(TOOL_MS, enter), initialScale = 0.6f) + slideInHorizontally(tween(TOOL_MS, enter)) { sign * it },
+        exit = fadeOut(tween(TOOL_MS, exit)) + scaleOut(tween(TOOL_MS, exit), targetScale = 0.6f) + slideOutHorizontally(tween(TOOL_MS, exit)) { sign * it },
+    )
+}
+
+private const val STAGGER_MS = 30
+private const val TOOL_MS = 180
 
 private val STRIP = 48.dp
 private val STRIP_LANDSCAPE = 40.dp
