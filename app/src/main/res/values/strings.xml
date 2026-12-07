@@ -6,10 +6,12 @@
     <string name="title_settings_about">About</string>
     <string name="label_version_value">Version %s</string>
     <string name="button_cancel">Cancel</string>
-    <string name="msg_about_privacy">The app has no Internet access. What you type never leaves the phone. Learned words and clipboard history are stored only on the phone.</string>
+    <string name="msg_about_privacy">The app has no Internet access. What you type never leaves the phone. Learned words are stored only on the phone.</string>
     <string name="label_licenses">Open-source licenses</string>
     <string name="desc_licenses">Open-source components used in the app</string>
     <string name="label_apache_license">Apache License 2.0</string>
+    <string name="label_cc_by_4_license">Creative Commons Attribution 4.0 International (CC BY 4.0)</string>
+    <string name="label_cc_by_3_license">Creative Commons Attribution 3.0 Unported (CC BY 3.0)</string>
     <string name="label_bsd_license">BSD 3-Clause License</string>
     <string name="title_licenses_components">Components</string>
     <string name="title_licenses_dictionaries">Dictionaries</string>
@@ -208,6 +210,7 @@
     <string name="desc_restore_data">Adds learned words to the current ones</string>
     <string name="msg_data_backup_note">Learned words come from what you type. In the backup file, they’re stored as plain text anyone can read.</string>
     <string name="msg_restore_data_summary">Learned words from the backup will be added to the current ones.</string>
+    <string name="error_data_not_saved">Learned words were restored but couldn’t be saved. The keyboard will try again.</string>
     <string name="msg_data_restored">Learned words restored</string>
     <string name="error_data_backup_in_wizard"><![CDATA[<b>%s</b> is a data backup. Restore it in Settings › Backup and restore.]]></string>
     <!-- Stage 2e-2: Learned words -->
@@ -219,6 +222,10 @@
     <string name="title_edit_word">Edit a word</string>
     <string name="button_save">Save</string>
     <string name="hint_word">Word</string>
+    <plurals name="error_word_too_long">
+        <item quantity="one">A word can have at most %d letter</item>
+        <item quantity="other">A word can have at most %d letters</item>
+    </plurals>
     <string name="error_one_word">Enter one word without spaces</string>
     <string name="button_forget_learned">Forget all learned words</string>
     <string name="title_forget_learned">Forget all learned words?</string>
@@ -229,8 +236,8 @@
     <string name="label_added_manually">Added manually</string>
     <string name="content_description_clear_search">Clear search</string>
     <plurals name="desc_learned_words">
-        <item quantity="one">%d word</item>
-        <item quantity="other">%d words</item>
+        <item quantity="one">%,d word</item>
+        <item quantity="other">%,d words</item>
     </plurals>
     <string name="button_add">Add</string>
     <string name="label_remove">Remove</string>

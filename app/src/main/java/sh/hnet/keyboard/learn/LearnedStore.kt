@@ -42,9 +42,11 @@ class LearnedStore<T>(context: Context, private val name: String, serializer: KS
             return false
         }
         return try {
-            stream.write(json.encodeToString(list, items).toByteArray())
+            val bytes = json.encodeToString(list, items).toByteArray()
+            stream.write(bytes)
             file.finishWrite(stream)
-            true
+            // AtomicFile logs a failed sync or rename rather than throwing: the file read back as written, or it's tried again (review: the length alone matched an old file)
+            file.baseFile.readBytes().contentEquals(bytes)
         } catch (e: IOException) {
             file.failWrite(stream)
             false

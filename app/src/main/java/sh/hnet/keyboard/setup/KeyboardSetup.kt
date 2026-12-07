@@ -22,9 +22,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import sh.hnet.keyboard.ime.KeyboardService
 
 /** Whether Android has the keyboard turned on and whether it is the one that opens (SPEC §16.1). */
-data class SetupStatus(val enabled: Boolean, val chosen: Boolean) {
-    val ready: Boolean get() = enabled && chosen
-}
+data class SetupStatus(val enabled: Boolean, val chosen: Boolean)
 
 /** The keyboard's place among Android's input methods: its state, and the system's pages that change it. */
 object KeyboardSetup {

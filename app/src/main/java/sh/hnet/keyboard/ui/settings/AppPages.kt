@@ -112,7 +112,8 @@ fun ResetScreen(onBack: () -> Unit) {
                     val written = Preferences(app).reset()
                     Toast.makeText(app, if (written) done else failed, Toast.LENGTH_SHORT).show()
                     // Last: a language change recreates the activity
-                    if (currentLanguageTag(app).isNotEmpty()) setLanguage(app, "")
+                    // Only once the reset is written: else half a reset (review)
+                    if (written && currentLanguageTag(app).isNotEmpty()) setLanguage(app, "")
                 }
             },
             onDismiss = { confirming = false },

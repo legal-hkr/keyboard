@@ -73,6 +73,8 @@ fun KeyboardApp() {
     val context = LocalContext.current
     val stack = rememberNavBackStack(Screen.Settings)
     val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+    // A page opened once: a quick double tap on a row pushed it twice, and the first Back seemed to do nothing (review; Dialer's guard)
+    val open: (Screen) -> Unit = { screen -> if (stack.lastOrNull() != screen) stack.add(screen) }
     val snackbars = remember { SnackbarHostState() }
     var wizard by rememberSaveable { mutableStateOf(!KeyboardSetup.wizardDone(context)) }
 
@@ -143,27 +145,27 @@ fun KeyboardApp() {
                 entryProvider = entryProvider {
                     entry<Screen.Settings> {
                         SettingsRootScreen(
-                            onOpenLanguages = { stack.add(Screen.SettingsLanguages) },
-                            onOpenTyping = { stack.add(Screen.SettingsTyping) },
-                            onOpenLearnedWords = { stack.add(Screen.SettingsLearnedWords) },
-                            onOpenLook = { stack.add(Screen.SettingsLook) },
-                            onOpenFeel = { stack.add(Screen.SettingsFeel) },
-                            onOpenLanguage = { stack.add(Screen.SettingsLanguage) },
-                            onOpenBackup = { stack.add(Screen.SettingsBackup) },
-                            onOpenReset = { stack.add(Screen.SettingsReset) },
-                            onOpenAbout = { stack.add(Screen.SettingsAbout) },
+                            onOpenLanguages = { open(Screen.SettingsLanguages) },
+                            onOpenTyping = { open(Screen.SettingsTyping) },
+                            onOpenLearnedWords = { open(Screen.SettingsLearnedWords) },
+                            onOpenLook = { open(Screen.SettingsLook) },
+                            onOpenFeel = { open(Screen.SettingsFeel) },
+                            onOpenLanguage = { open(Screen.SettingsLanguage) },
+                            onOpenBackup = { open(Screen.SettingsBackup) },
+                            onOpenReset = { open(Screen.SettingsReset) },
+                            onOpenAbout = { open(Screen.SettingsAbout) },
                         )
                     }
                     entry<Screen.SettingsAbout> {
                         AboutScreen(
                             onBack = back,
-                            onOpenWhatsNew = { stack.add(Screen.SettingsWhatsNew) },
-                            onOpenLicense = { stack.add(Screen.SettingsLicense) },
-                            onOpenLicenses = { stack.add(Screen.SettingsLicenses) },
+                            onOpenWhatsNew = { open(Screen.SettingsWhatsNew) },
+                            onOpenLicense = { open(Screen.SettingsLicense) },
+                            onOpenLicenses = { open(Screen.SettingsLicenses) },
                         )
                     }
                     entry<Screen.SettingsLicenses> { LicensesScreen(onBack = back) }
-                    entry<Screen.SettingsLanguages> { LanguagesScreen(onBack = back, onOpenLanguage = { stack.add(Screen.SettingsKeyboardLanguage(it)) }) }
+                    entry<Screen.SettingsLanguages> { LanguagesScreen(onBack = back, onOpenLanguage = { open(Screen.SettingsKeyboardLanguage(it)) }) }
                     entry<Screen.SettingsKeyboardLanguage> { KeyboardLanguageScreen(it.tag, onBack = back) }
                     entry<Screen.SettingsTyping> { TypingScreen(onBack = back) }
                     entry<Screen.SettingsLearnedWords> { LearnedWordsScreen(onBack = back) }

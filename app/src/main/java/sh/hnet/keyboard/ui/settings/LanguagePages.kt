@@ -41,6 +41,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.unit.dp
 import androidx.core.text.htmlEncode
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.Preferences
@@ -99,6 +100,7 @@ private fun rememberRemoveLanguage(): (String) -> Unit {
     val scope = LocalMessageScope.current
     val removedText = stringResource(R.string.msg_language_removed)
     val undo = stringResource(R.string.button_undo)
+    val app = context.applicationContext as KeyboardApplication
     return remember(preferences, snackbars, scope, removedText, undo) {
         { tag ->
             scope.launch {
@@ -122,6 +124,9 @@ private fun rememberRemoveLanguage(): (String) -> Unit {
                     preferences.updateSettings { settings ->
                         if (settings.languages.any { it.tag == tag }) settings else settings.copy(languages = settings.languages.toMutableList().apply { add(position.coerceAtMost(size), choice) })
                     }
+                } else if (app.addedDictionaries.languages().contains(tag) && preferences.settings.first().languages.none { it.tag == tag }) {
+                    // Gone for good: its dictionary added from a file goes with it (owner, 7 Dec 2026: it stayed on the disk, up to 64 MB, and in Licenses); not where the language came back meanwhile (added again, a restore; review)
+                    app.addedDictionaries.remove(tag)
                 }
             }
         }

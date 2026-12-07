@@ -9,6 +9,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.util.BitSet
 import java.nio.channels.FileChannel
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
@@ -144,7 +145,7 @@ class AddedDictionaries(context: Context) {
                             BinaryDictionary.LOCALE to language,
                             "date" to (System.currentTimeMillis() / 1000).toString(),
                             WORD_LIST to list.words.size.toString(),
-                        )))
+                        ), list.flags))
                     } catch (e: IllegalArgumentException) {
                         // Past the format's limits (an array, an offset): a list too large, not a failing provider (review)
                         return@withContext Added.NotDictionary(e.message ?: "Too large")
@@ -223,16 +224,26 @@ class AddedDictionaries(context: Context) {
 
     companion object {
         /**
-         * Why [dictionary] can't be [language]'s, or null when it can: its header's language another (one without a `locale` is taken), or its trie unreadable in its first levels (at most [WALK_NODES] nodes: a file that only looks like a dictionary fails here, not at the first letter typed). Pure.
+         * Why [dictionary] can't be [language]'s, or null when it can: its header's language another (one without a `locale` is taken), or its trie unreadable or not a tree (all of it read once: a file that only looks like a dictionary, or a crafted one, fails here, not at the first letter typed). Pure.
          */
         fun verify(dictionary: BinaryDictionary, language: String): Added? {
             val locale = dictionary.attributes[BinaryDictionary.LOCALE]?.let { Locale.forLanguageTag(it.replace('_', '-')).language }
             return try {
+                // The whole trie once, each array reached once (review: a file whose nodes share their children passed a walk of its first levels and could then hold a search for seconds at every word); a tree is read once, the file's size at most
                 var visited = 0
+                val reached = BitSet()
+                // The bytes every node was read from: no node read twice, nor two overlapping (review: arrays starting inside another passed and were read in full again and again)
+                val read = BitSet()
                 val arrays = ArrayDeque(listOf(dictionary.rootArray))
-                while (arrays.isNotEmpty() && visited < WALK_NODES) {
-                    for (node in dictionary.nodes(arrays.removeFirst())) {
+                while (arrays.isNotEmpty()) {
+                    val array = arrays.removeFirst()
+                    if (reached.get(array)) throw DictionaryFormatException("Arrays reached twice")
+                    reached.set(array)
+                    for (node in dictionary.nodes(array)) {
                         visited++
+                        val next = read.nextSetBit(node.position)
+                        if (next in node.position until node.end) throw DictionaryFormatException("Nodes overlapping at ${node.position}")
+                        read.set(node.position, node.end)
                         if (node.children >= 0) arrays += node.children
                     }
                 }
@@ -251,8 +262,6 @@ class AddedDictionaries(context: Context) {
 
         /** Far above a language's dictionary (AOSP's are 1 to 5 MB). */
         private const val MAX_BYTES = 64L * 1_048_576
-
-        private const val WALK_NODES = 20_000
 
         /** A word list is read whole: a few MB for a language (AOSP's German as a list is 2.5 MB). */
         private const val MAX_LIST_BYTES = 16L * 1_048_576

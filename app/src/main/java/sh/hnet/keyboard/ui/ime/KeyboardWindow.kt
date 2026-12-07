@@ -21,6 +21,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -143,7 +144,7 @@ fun keyboardMeasures(density: Density, pitch: Dp, strip: Dp, large: Boolean): Me
  * The strip (SPEC §6.1, §7.1) while there is nothing to suggest: the tools row, spaced evenly from the start to the end, the Settings tool always last. A tool whose panel is open or whose mode is on shows selected; tapping it again goes back. Before the first unlock Settings is left out, since the app's pages can't open then.
  */
 @Composable
-private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: Float, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
+private fun Strip(height: Dp, tools: Boolean?, onTools: () -> Unit, editing: Boolean, oneHanded: Boolean?, unlocked: Boolean, dim: State<Float>, keysWanted: Boolean?, onKeys: () -> Unit, onEditing: () -> Unit, onOneHanded: () -> Unit, onOpenSettings: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val toggleColors = IconButtonDefaults.iconToggleButtonColors(
         contentColor = scheme.onSurfaceVariant,

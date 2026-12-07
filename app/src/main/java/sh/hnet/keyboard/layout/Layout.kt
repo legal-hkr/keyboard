@@ -74,6 +74,7 @@ data class LayoutSpec(
     val numberHints: Boolean = true,
     val letters: Set<String> = emptySet(),
     val period: PeriodPopup = PeriodPopup(),
+    /** The layout's text direction ("direction": "rtl"): read now, followed with the right-to-left layouts of a later stage (CLAUDE.md, stage 1d). */
     val rtl: Boolean = false,
     /** Keys in the split keyboard's left half, row by row, where the middle alone doesn't say (German's eleven pitches: T | Z, G | H, V | B, as on German split keyboards); null: by the middle. */
     val split: List<Int>? = null,

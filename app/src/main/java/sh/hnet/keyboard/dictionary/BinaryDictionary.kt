@@ -129,10 +129,44 @@ class BinaryDictionary private constructor(private val buffer: ByteBuffer, val a
         return found.sortedByDescending { it.frequency }
     }
 
-    /** The words likely to follow [text] (its pairs), the most likely first; empty where the dictionary has none. Their frequency is the pair's, as the file approximates it. */
-    fun nextWords(text: String): List<DictionaryWord> {
+    /**
+     * The words likely to follow [text] (its pairs), at most [limit], in the file's order: the bundled dictionaries keep a word's pairs the most frequent first (`dictionaries/pairs.py`), so the first ones are the likeliest next words (owner, 7 Dec 2026: ordered by the pairs' scores, rare set phrases led). Their frequency is the pair's, as the file approximates it. Only the first [limit] are read: a word's list can be long (Polish "i": 41,447).
+     */
+    fun nextWords(text: String, limit: Int = Int.MAX_VALUE, accept: (DictionaryWord) -> Boolean = { true }): List<DictionaryWord> {
         val node = find(text)?.takeIf { it.isWord && it.pairs >= 0 } ?: return emptyList()
         val next = ArrayList<DictionaryWord>()
+        // A file that doesn't say its pairs are sorted (one added by the user: AOSP's, HeliBoard's): all of them read and sorted by their frequency (review)
+        val sorted = attributes[PAIRS_SORTED] == "1"
+        forEachPair(node) { target, steps ->
+            wordAt(target)?.let { (spelled, targetNode) ->
+                val found = wordOf(spelled, targetNode).copy(frequency = pairFrequency(targetNode.frequency, steps))
+                if (accept(found)) next += found
+            }
+            !sorted || next.size < limit
+        }
+        return if (sorted) next else next.sortedByDescending { it.frequency }.take(limit)
+    }
+
+    /** [first]'s pairs as their second words' places in the file with their frequency steps, to look many second words up in ([pairFrequency]); empty where it has none. Read once for a word before the cursor: its list can be long. */
+    fun pairsOf(first: String): Map<Int, Int> {
+        val node = find(first)?.takeIf { it.isWord && it.pairs >= 0 } ?: return emptyMap()
+        val pairs = HashMap<Int, Int>()
+        forEachPair(node) { address, steps ->
+            pairs[address] = steps
+            true
+        }
+        return pairs
+    }
+
+    /** [second]'s frequency in [pairs] ([pairsOf] a first word: their pair's, as the file approximates it); null where the first word has no pair to it. Matched by the second word's place in the file, no word read for each pair. */
+    fun pairFrequency(pairs: Map<Int, Int>, second: String): Int? {
+        if (pairs.isEmpty()) return null
+        val target = find(second)?.takeIf { it.isWord } ?: return null
+        return pairs[target.position]?.let { pairFrequency(target.frequency, it) }
+    }
+
+    /** Each pair of [node]: its second word's address and its frequency steps, while [visit] says go on. */
+    private inline fun forEachPair(node: Node, visit: (Int, Int) -> Boolean) {
         var position = node.pairs
         var guard = MAX_PAIRS
         while (guard-- > 0) {
@@ -143,14 +177,10 @@ class BinaryDictionary private constructor(private val buffer: ByteBuffer, val a
             val offset = uint(position, size)
             val target = if (flags and FLAG_PAIR_NEGATIVE != 0) position - offset else position + offset
             position += size
-            val second = wordAt(target)
-            if (second != null) {
-                val (spelled, targetNode) = second
-                next += wordOf(spelled, targetNode).copy(frequency = pairFrequency(targetNode.frequency, flags and MASK_PAIR_FREQUENCY))
-            }
-            if (flags and FLAG_HAS_NEXT == 0) break
+            if (!visit(target, flags and MASK_PAIR_FREQUENCY)) return
+            if (flags and FLAG_HAS_NEXT == 0) return
         }
-        return next.sortedByDescending { it.frequency }
+        throw DictionaryFormatException("Pairs without an end at ${node.pairs}")
     }
 
     /**
@@ -294,17 +324,29 @@ class BinaryDictionary private constructor(private val buffer: ByteBuffer, val a
         var pairs = -1
         if (terminal && flags and FLAG_HAS_PAIRS != 0) {
             pairs = position
-            var guard = MAX_PAIRS
-            while (true) {
-                if (guard-- <= 0) throw DictionaryFormatException("Pairs without an end at $pairs")
-                val pairFlags = u8(position)
-                position += 1 + ((pairFlags and MASK_PAIR_ADDRESS) shr 4)
-                if (pairFlags and FLAG_HAS_NEXT == 0) break
+            // A long list's end, once found, is kept: a frequent word's node is read in nearly every search, its pairs skipped one by one each time (Polish "i": 41,447)
+            val known = pairEnds[pairs]
+            if (known != null) {
+                position = known
+            } else {
+                var guard = MAX_PAIRS
+                var count = 0
+                while (true) {
+                    if (guard-- <= 0) throw DictionaryFormatException("Pairs without an end at $pairs")
+                    val pairFlags = u8(position)
+                    position += 1 + ((pairFlags and MASK_PAIR_ADDRESS) shr 4)
+                    count++
+                    if (pairFlags and FLAG_HAS_NEXT == 0) break
+                }
+                if (count >= LONG_PAIR_LIST) pairEnds[pairs] = position
             }
         }
         check(position, start)
         return Node(start, chars, frequency, flags, children, shortcuts, pairs, position)
     }
+
+    /** The ends of long pair lists already skipped, by their start (read by the suggestions' thread and the main one). */
+    private val pairEnds = java.util.concurrent.ConcurrentHashMap<Int, Int>()
 
     private fun readCount(position: Int): Int {
         val first = u8(position)
@@ -346,6 +388,9 @@ class BinaryDictionary private constructor(private val buffer: ByteBuffer, val a
 
     companion object {
         const val LOCALE = "locale"
+
+        /** A header attribute of the bundled dictionaries (`pairs.py combine`): each word's pairs are the most frequent first. */
+        const val PAIRS_SORTED = "pairs_sorted"
         const val DESCRIPTION = "description"
         private const val CODE_POINT_TABLE = "codePointTable"
 
@@ -375,9 +420,14 @@ class BinaryDictionary private constructor(private val buffer: ByteBuffer, val a
         private const val MAX_FREQUENCY = 255
         private const val MAX_PAIR_STEPS = 15
 
-        /** LatinIME's own limits: a word's length, and a word's pairs. */
+        /** LatinIME's own limit of a word's length. */
         const val MAX_WORD_LENGTH = 48
-        private const val MAX_PAIRS = 10_000
+
+        /** At most this many pairs a word: a guard against a damaged list without its end (the file's bounds are checked too), far above LatinIME's 10,000 – the bundled Polish "i" has 41,447 (owner, 7 Dec 2026: no limit on the pairs at first). */
+        private const val MAX_PAIRS = 200_000
+
+        /** A pair list this long has its end kept ([pairEnds]): a few thousand words of a dictionary at most. */
+        private const val LONG_PAIR_LIST = 64
 
         /** A dictionary without words or attributes: a language without a dictionary searches its learned words alone through it (SPEC §3.12). */
         val EMPTY: BinaryDictionary by lazy {

@@ -55,7 +55,7 @@ class BackupManager(context: Context) {
         if (!dataReadable()) {
             // The picker made the file already: not left behind empty (review)
             val name = displayNameOff(uri)
-            withContext(Dispatchers.IO) { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
+            withContext(Dispatchers.IO) { removeDocument(uri) }
             return Created.Failed(name, "Learned words can't be read")
         }
         val learned = app as KeyboardApplication
@@ -76,16 +76,24 @@ class BackupManager(context: Context) {
         suspendCancellableCoroutine { done -> (app as KeyboardApplication).readLearned { done.resume(it) } }
     }
 
-    /** The backup's words and pairs added to the learned ones (owner, 6 Dec 2026), then saved; false when they can't be read here (nothing written over them) or the save failed (review: it said restored). */
-    suspend fun restoreData(backup: DataBackupFile): Boolean {
-        if (!dataReadable()) return false
+    /** How a data restore ended: done, the learned words not readable here (nothing changed), or merged but not saved (kept in memory, saved again at the keyboard's next hide). */
+    enum class DataRestored { DONE, UNREADABLE, NOT_SAVED }
+
+    /** The backup's words and pairs added to the learned ones (owner, 6 Dec 2026), then saved: [DataRestored.DONE]; [DataRestored.UNREADABLE] where they can't be read here (nothing written over them); [DataRestored.NOT_SAVED] where merged but not saved. */
+    suspend fun restoreData(backup: DataBackupFile): DataRestored {
+        if (!dataReadable()) return DataRestored.UNREADABLE
         val learned = app as KeyboardApplication
+        // Only the languages this version ships (review: another's words were listed as English (US) and never used)
+        val shipped = withContext(Dispatchers.IO) { learned.layouts.index.languages.map { it.tag }.toSet() }
+        val words = backup.learnedWords.filter { it.language in shipped }
+        val pairs = backup.learnedPairs.filter { it.language in shipped }
         // On the main thread with the keyboard's learning: a word it learns meanwhile isn't lost (a few milliseconds for the largest lists)
-        return withContext(Dispatchers.Main) {
-            learned.userWords.replace(DataBackup.mergeWords(learned.userWords.all(), backup.learnedWords))
-            learned.userPairs.replace(DataBackup.mergePairs(learned.userPairs.all(), backup.learnedPairs))
+        val saved = withContext(Dispatchers.Main) {
+            learned.userWords.replace(DataBackup.mergeWords(learned.userWords.all(), words))
+            learned.userPairs.replace(DataBackup.mergePairs(learned.userPairs.all(), pairs))
             suspendCancellableCoroutine { done -> learned.saveLearned { done.resume(it) } }
         }
+        return if (saved) DataRestored.DONE else DataRestored.NOT_SAVED
     }
 
     private suspend fun save(uri: Uri, stamp: String, last: MutableStateFlow<Long?>, text: suspend () -> String): Created = withContext(Dispatchers.IO) {
@@ -101,10 +109,13 @@ class BackupManager(context: Context) {
             // Not a failure: the caller went away (review)
             throw e
         } catch (e: IOException) {
+            removeDocument(uri)
             Created.Failed(fileName, e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
         } catch (e: SecurityException) {
+            removeDocument(uri)
             Created.Failed(fileName, e.javaClass.simpleName)
         } catch (e: RuntimeException) {
+            removeDocument(uri)
             // A provider's own refusal across Binder (a mode it doesn't support): reported, not a crash (review)
             Created.Failed(fileName, e.javaClass.simpleName + (e.message?.let { ": $it" } ?: ""))
         }
@@ -148,6 +159,13 @@ class BackupManager(context: Context) {
             val restored = Backup.restored(backup, Restored(settings, oneHanded), shipped)
             restored.settings to restored.oneHanded
         }
+    }
+
+    /** The file the picker made, gone where a backup couldn't be written into it (review: an empty file stayed behind, "not a backup" when picked). */
+    private fun removeDocument(uri: Uri) {
+        // Only an empty one: a file picked to be written over and left whole by a failed open is the user's older backup (review)
+        val size = runCatching { resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null } }.getOrNull()
+        if (size == 0L) runCatching { DocumentsContract.deleteDocument(resolver, uri) }
     }
 
     /** The name the picker shows for [uri]; null when its provider doesn't say. Never logged. */

@@ -1336,9 +1336,131 @@ class KeyboardControllerTest {
 
     private val pairs = sh.hnet.keyboard.learn.UserPairs()
 
+    /** The user's own predictions: the bundled Polish dictionary adds its pairs' after them (owner, 7 Dec 2026). */
+    private fun own() = controller.predictions.filter { it.learned }.map { it.word }
+
     private fun predicting(inputType: Int = InputType.TYPE_CLASS_TEXT) {
         controller.userPairs = pairs
         learning(inputType)
+    }
+
+    @Test
+    fun `the held action key's new line ends the word being typed, not over it (review)`() {
+        controller.userPairs = pairs
+        val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(SuggestFixtures.polish), java.util.Locale.forLanguageTag("pl"), words)
+        controller.suggesterFor = { suggester }
+        controller.userWords = words
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE, EditorInfo.IME_ACTION_SEND)
+        type("kot")
+        assertTrue(field.composingStart >= 0)
+        val action = box(KeyKind.ACTION)
+        controller.down(1, action.touch.centerX, action.touch.centerY, 0)
+        controller.tick(300)
+        controller.up(1, 400)
+        assertEquals("kot\n", field.text.toString())
+        assertEquals(-1, field.composingStart)
+        type("a")
+        assertEquals("kot\na", field.text.toString())
+    }
+
+    @Test
+    fun `predictions don't come back in a new field, nor with Shift (review)`() {
+        predicting()
+        type("ala ma ala ma ala ")
+        assertEquals(listOf("ma"), own())
+        // Another field (an incognito one, say): nothing of the last
+        field.text.setLength(0)
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT)
+        tap(box(KeyKind.SHIFT))
+        assertEquals(emptyList<String>(), own())
+        // Punctuation after a word takes them away for good too
+        type("ala ")
+        assertEquals(listOf("ma"), own())
+        type(".")
+        tap(box(KeyKind.SHIFT))
+        assertEquals(emptyList<String>(), own())
+    }
+
+    @Test
+    fun `a typo fixed in a word taken up again replaces its pair (review)`() {
+        predicting()
+        // No correction to undo: the typo stays as typed
+        controller.update(controller.settings.copy(autocorrect = false))
+        type("ala mz ")
+        // Back into the word: Delete takes the space, then takes the word up; the fix ends it again
+        tap(box(KeyKind.DELETE))
+        tap(box(KeyKind.DELETE))
+        type("a ")
+        assertEquals("ala ma ", field.text.toString())
+        assertTrue(pairs.all().none { it.second == "mz" })
+        assertEquals(1, pairs.all().single { it.first == "ala" }.count)
+    }
+
+    @Test
+    fun `a phrase typed again in a cleared field counts again (review)`() {
+        predicting()
+        type("ala ma.")
+        // Sent: the app clears its field
+        field.text.setLength(0)
+        field.start = 0
+        field.end = 0
+        controller.selectionChanged(0, 0)
+        type("ala ma.")
+        assertEquals(2, pairs.all().single { it.first == "ala" }.count)
+    }
+
+    private fun contextual() {
+        val dictionary = sh.hnet.keyboard.dictionary.BinaryDictionary.read(java.nio.ByteBuffer.wrap(java.io.File("src/test/resources/pairs_en.dict").readBytes()))
+        val source = sh.hnet.keyboard.suggest.Source("en", dictionary, sh.hnet.keyboard.suggest.Proximity.of(sh.hnet.keyboard.layout.Fixtures.layout("qwerty_us")))
+        val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(source), java.util.Locale.US, words, pairs)
+        controller.suggesterFor = { suggester }
+        controller.userWords = words
+        controller.userPairs = pairs
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+    }
+
+    @Test
+    fun `the next word changes the one before where it settles it, Delete puts both back (owner, 7 Dec 2026)`() {
+        contextual()
+        type("ok lets go ")
+        assertEquals("ok let's go ", field.text.toString())
+        assertEquals("lets go", controller.undo?.original)
+        tap(box(KeyKind.DELETE))
+        assertEquals("ok lets go ", field.text.toString())
+        // Not again for the same word in this field
+        type("lets go ")
+        assertEquals("ok lets go lets go ", field.text.toString())
+    }
+
+    @Test
+    fun `a learned word isn't changed afterwards either (review)`() {
+        contextual()
+        words.add("lets", controller.keyboard.tag, 0)
+        type("ok lets go ")
+        assertEquals("ok lets go ", field.text.toString())
+    }
+
+    @Test
+    fun `undoing a correction of two words leaves the second as typed too (review)`() {
+        contextual()
+        type("ok lets fo ")
+        assertEquals("ok let's go ", field.text.toString())
+        tap(box(KeyKind.DELETE))
+        assertEquals("ok lets fo ", field.text.toString())
+        type("fo ")
+        assertEquals("ok lets fo fo ", field.text.toString())
+    }
+
+    @Test
+    fun `the dictionary's pairs predict the next word from the start, the user's first (owner, 7 Dec 2026)`() {
+        contextual()
+        type("so ")
+        assertEquals(listOf("let's"), controller.predictions.map { it.word })
+        // A dictionary's prediction isn't the user's to stop
+        assertFalse(controller.predictions.single().learned)
     }
 
     @Test
@@ -1346,23 +1468,25 @@ class KeyboardControllerTest {
         predicting()
         type("ala ma ")
         type("ala ")
-        assertEquals(emptyList<Suggestion>(), controller.predictions)
+        assertEquals(emptyList<String>(), own())
         type("ma kota ala ")
-        assertEquals(listOf("ma"), controller.predictions.map { it.word })
-        assertEquals(Suggestion.Kind.PREDICTION, controller.predictions.single().kind)
+        assertEquals(listOf("ma"), own())
+        // The user's before the dictionary's
+        assertTrue(controller.predictions.first().learned)
+        assertEquals(Suggestion.Kind.PREDICTION, controller.predictions.first { it.learned }.kind)
         // A prediction picked: the word and a space, and the pair once more
-        controller.pick(controller.predictions.single())
+        controller.pick(controller.predictions.first { it.learned })
         assertTrue(field.text.endsWith("ala ma "))
         // Typing a letter takes the predictions away
         type("k")
-        assertEquals(emptyList<Suggestion>(), controller.predictions)
+        assertEquals(emptyList<String>(), own())
     }
 
     @Test
     fun `no pair across a sentence's end, none learned where nothing is learned`() {
         predicting()
         type("ala. ma ala. ma ala. ")
-        assertEquals(emptyList<Suggestion>(), controller.predictions)
+        assertEquals(emptyList<String>(), own())
         // "ma ala" is a pair (inside one sentence); "ala ma" never was
         assertTrue(pairs.all().none { it.first == "ala" })
         val before = pairs.all()
@@ -1375,15 +1499,15 @@ class KeyboardControllerTest {
     fun `a prediction's long press asks to stop it, a removed word takes its pairs along`() {
         predicting()
         type("ala ma ala ma ala ")
-        val prediction = controller.predictions.single()
+        val prediction = controller.predictions.first { it.learned }
         controller.askRemove(prediction)
         assertEquals(Removal.Pair("ala", "ma"), controller.removing)
         controller.confirmRemove()
-        assertEquals(emptyList<Suggestion>(), controller.predictions)
+        assertEquals(emptyList<String>(), own())
         // A learned word's pairs go with it
         words.learn("qqjjxx", "pl", 0)
         type("qqjjxx ma qqjjxx ma qqjjxx ")
-        assertEquals(listOf("ma"), controller.predictions.map { it.word })
+        assertEquals(listOf("ma"), own())
         type("qqjjx")
         val learned = listOfNotNull(controller.suggestions.left, controller.suggestions.right).first { it.word == "qqjjxx" }
         controller.askRemove(learned)
@@ -1396,13 +1520,13 @@ class KeyboardControllerTest {
         predicting()
         type("ala ma ala ma ala ")
         tap(box(KeyKind.SHIFT))
-        assertEquals(listOf("Ma"), controller.predictions.map { it.word })
+        assertEquals(listOf("Ma"), own())
         // A second tap soon after: Caps lock; a third: off
         tap(box(KeyKind.SHIFT))
         assertEquals(ShiftMode.LOCKED, controller.shiftMode)
-        assertEquals(listOf("MA"), controller.predictions.map { it.word })
+        assertEquals(listOf("MA"), own())
         tap(box(KeyKind.SHIFT))
-        assertEquals(listOf("ma"), controller.predictions.map { it.word })
+        assertEquals(listOf("ma"), own())
         // Held Delete: the word goes, the predictions are for what's before the cursor now ("ma " follows "ala")
         val delete = box(KeyKind.DELETE)
         controller.down(50, delete.touch.centerX, delete.touch.centerY, now)
@@ -1463,7 +1587,7 @@ class KeyboardControllerTest {
     fun `next words and learning follow their settings, what's learned stays used`() {
         predicting()
         type("ala ma ala ma ala ")
-        assertEquals(listOf("ma"), controller.predictions.map { it.word })
+        assertEquals(listOf("ma"), own())
         controller.update(controller.settings.copy(nextWord = false))
         type("ma ala ")
         assertTrue(controller.predictions.isEmpty())

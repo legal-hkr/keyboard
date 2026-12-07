@@ -1,0 +1,8 @@
+dictionary=main:en,locale=en,description=Pairs not sorted,date=0,version=1
+ word=so,f=200
+  bigram=me,f=150
+  bigram=it,f=160
+  bigram=go,f=220
+ word=go,f=100
+ word=me,f=100
+ word=it,f=100

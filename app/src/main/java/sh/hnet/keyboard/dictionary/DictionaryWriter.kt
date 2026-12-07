@@ -14,14 +14,21 @@ object DictionaryWriter {
     private class Node(var chars: IntArray) {
         val children = ArrayList<Node>()
         var frequency = -1
+        var flags = 0
         var address = 0
         var size = 0
         var childrenAddress = 0
         val isWord get() = frequency >= 0
     }
 
-    /** [words] (word to its frequency, 0 to 255) with [attributes] in the header ("locale", "description", "date"…). */
-    fun write(words: Map<String, Int>, attributes: Map<String, String>): ByteArray {
+    /** A word's flag: possibly offensive (offered only for its own forms). */
+    const val POSSIBLY_OFFENSIVE = 0x01
+
+    /** A word's flag: AOSP's "not a word" (a misspelling kept for its whitelist), never offered nor taken as a word. */
+    const val NOT_A_WORD = 0x02
+
+    /** [words] (word to its frequency, 0 to 255) with their [flags] where they have any, and [attributes] in the header ("locale", "description", "date"…). */
+    fun write(words: Map<String, Int>, attributes: Map<String, String>, flags: Map<String, Int> = emptyMap()): ByteArray {
         val root = Node(IntArray(0))
         for ((word, frequency) in words) {
             var node = root
@@ -29,6 +36,7 @@ object DictionaryWriter {
                 node = node.children.firstOrNull { it.chars[0] == codePoint } ?: Node(intArrayOf(codePoint)).also { node.children += it }
             }
             node.frequency = frequency.coerceIn(0, 255)
+            node.flags = (flags[word] ?: 0) and (POSSIBLY_OFFENSIVE or NOT_A_WORD)
         }
         compress(root)
         sort(root)
@@ -65,7 +73,7 @@ object DictionaryWriter {
                 check(begin == node.address) { "Node address" }
                 val children = if (node.children.isNotEmpty()) node.childrenAddress - (node.address + headSize(node)) else 0
                 val childrenSize = if (node.children.isNotEmpty()) offsetSize(children) else 0
-                var flags = CHILDREN_SIZE_FLAGS[childrenSize]
+                var flags = CHILDREN_SIZE_FLAGS[childrenSize] or node.flags
                 if (node.chars.size > 1) flags = flags or FLAG_MULTIPLE_CHARS
                 if (node.isWord) flags = flags or FLAG_TERMINAL
                 out.write(flags)
@@ -88,6 +96,7 @@ object DictionaryWriter {
                 child.children.clear()
                 child.children += only.children
                 child.frequency = only.frequency
+                child.flags = only.flags
             }
             compress(child)
         }

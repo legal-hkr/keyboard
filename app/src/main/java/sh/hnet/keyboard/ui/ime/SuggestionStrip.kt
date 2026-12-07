@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +55,7 @@ import sh.hnet.keyboard.ui.components.TooltipIconToggleButton
  * The strip while a word is being typed or a correction can be undone (SPEC §6.1–§6.3): the tools button, then three equal slots. Left the typed word (or, right after a correction, the typed word with `undo`), middle what space puts in (in the pill when it changes the word), right the next best; a tap puts a slot's word in. The tools button shows the tools row instead until the next letter.
  */
 @Composable
-fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: Float) {
+fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: State<Float>) {
     val suggestions = controller.suggestions
     val undo = controller.undo
     val predicted = controller.predictions
@@ -103,7 +104,7 @@ class AutofillChip(val view: View, val pinned: Boolean)
  * The password manager's offers (SPEC §6.8, Board 09): the tools button, then its chips 8 dp apart in a row that scrolls sideways, the pinned ones after it, always in sight (review); the manager draws each chip in the keyboard's style. The row is Android's own `HorizontalScrollView`, as `androidx.autofill` shows it: the chips are the manager's surfaces over the window, clipped by the views they're in, which Compose's scrolling isn't (review: they slid over the tools button). They don't fade under a popup, so they hide while one is open or a key's bubble shows (both may rise over the strip).
  */
 @Composable
-fun AutofillStrip(controller: KeyboardController, chips: List<AutofillChip>, height: Dp, dim: Float) {
+fun AutofillStrip(controller: KeyboardController, chips: List<AutofillChip>, height: Dp, dim: State<Float>) {
     val hidden = controller.popup != null || controller.preview != null
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     Row(
@@ -197,7 +198,7 @@ private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit,
 
 /** "Remove word from learned words?" (or "Stop suggesting second after first?" for a prediction) with Cancel and Remove (SPEC §6.5: one line, the card pair's buttons). */
 @Composable
-private fun RemoveQuestion(removal: Removal, height: Dp, dim: Float, onCancel: () -> Unit, onRemove: () -> Unit) {
+private fun RemoveQuestion(removal: Removal, height: Dp, dim: State<Float>, onCancel: () -> Unit, onRemove: () -> Unit) {
     val word = stringResource(R.string.msg_remove_learned_word)
     val pair = stringResource(R.string.msg_remove_prediction)
     val text = remember(word, pair, removal) {

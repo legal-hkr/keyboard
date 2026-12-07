@@ -23,6 +23,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SegmentedListItem
@@ -31,7 +32,6 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,8 +54,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.fromHtml
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +67,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import sh.hnet.keyboard.KeyboardApplication
 import sh.hnet.keyboard.R
+import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.dictionary.Folding
 import sh.hnet.keyboard.learn.UserWord
 import sh.hnet.keyboard.ui.components.ConfirmDestructiveDialog
@@ -139,7 +140,7 @@ fun LearnedWordsScreen(onBack: () -> Unit) {
 
     fun remove(word: UserWord) {
         app.userWords.remove(word.word, word.language)
-        app.userPairs.removeWord(word.word, word.language)
+        app.removeWordPairs(word.word, word.language)
         changed()
         scope.launch {
             snackbars.currentSnackbarData?.dismiss()
@@ -290,13 +291,18 @@ private fun WordDialog(title: String, confirmLabel: String, word: String, langua
     var field by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(word, TextRange(0, word.length))) }
     val text = field.text
     var chosen by rememberSaveable { mutableStateOf(language) }
-    var problem by remember { mutableStateOf(false) }
+    // The error under the field: none, not one word, or longer than a dictionary's longest (review: such a word couldn't be kept in a backup)
+    var problem by remember { mutableStateOf<WordProblem?>(null) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val submit = {
         val word = text.trim()
-        problem = word.isEmpty() || word.any { it.isWhitespace() }
-        if (!problem) onConfirm(word, chosen)
+        problem = when {
+            word.isEmpty() || word.any { it.isWhitespace() } -> WordProblem.NOT_ONE_WORD
+            word.codePointCount(0, word.length) > BinaryDictionary.MAX_WORD_LENGTH -> WordProblem.TOO_LONG
+            else -> null
+        }
+        if (problem == null) onConfirm(word, chosen)
     }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -307,12 +313,21 @@ private fun WordDialog(title: String, confirmLabel: String, word: String, langua
                     value = field,
                     onValueChange = {
                         field = it
-                        problem = false
+                        problem = null
                     },
                     label = { Text(stringResource(R.string.hint_word)) },
                     singleLine = true,
-                    isError = problem,
-                    supportingText = if (problem) ({ Text(stringResource(R.string.error_one_word)) }) else null,
+                    isError = problem != null,
+                    supportingText = problem?.let { error ->
+                        {
+                            Text(
+                                when (error) {
+                                    WordProblem.NOT_ONE_WORD -> stringResource(R.string.error_one_word)
+                                    WordProblem.TOO_LONG -> pluralStringResource(R.plurals.error_word_too_long, BinaryDictionary.MAX_WORD_LENGTH, BinaryDictionary.MAX_WORD_LENGTH)
+                                },
+                            )
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submit() }),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
@@ -342,3 +357,6 @@ private fun WordDialog(title: String, confirmLabel: String, word: String, langua
         confirmButton = { DialogConfirmButton(onClick = submit, enabled = text.isNotBlank()) { Text(confirmLabel) } },
     )
 }
+
+/** What's wrong with a word typed in the dialog. */
+private enum class WordProblem { NOT_ONE_WORD, TOO_LONG }

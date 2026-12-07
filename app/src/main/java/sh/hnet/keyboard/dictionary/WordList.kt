@@ -29,8 +29,8 @@ object WordList {
     private const val MAX_BAD_LINES = 5.0
 
     sealed interface Parsed {
-        /** The words with their frequencies on the dictionaries' scale. */
-        data class Words(val words: Map<String, Int>) : Parsed
+        /** The words with their frequencies on the dictionaries' scale, and the flags AOSP's lists give some ([DictionaryWriter.POSSIBLY_OFFENSIVE], [DictionaryWriter.NOT_A_WORD]). */
+        data class Words(val words: Map<String, Int>, val flags: Map<String, Int> = emptyMap()) : Parsed
 
         data class NotList(val details: String) : Parsed
     }
@@ -42,6 +42,7 @@ object WordList {
             return Parsed.NotList("Not UTF-8 text")
         }
         val read = LinkedHashMap<String, Double?>()
+        val flags = HashMap<String, Int>()
         var bad = 0
         var lines = 0
         val all = text.removePrefix("\uFEFF").lineSequence()
@@ -57,14 +58,27 @@ object WordList {
                 val fields = line.split(',').mapNotNull { part -> part.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
                 val word = fields["word"]
                 val frequency = fields["f"]?.toDoubleOrNull()
-                if (word == null || frequency == null || frequency !in 0.0..255.0 || !isWord(word)) bad++
-                else read[word] = maxOf(read[word] ?: 0.0, frequency)
+                if (word == null || frequency == null || frequency !in 0.0..255.0 || !isWord(word)) {
+                    bad++
+                } else {
+                    read[word] = maxOf(read[word] ?: 0.0, frequency)
+                    // Kept as AOSP marks them (review: possibly offensive words were offered, its misspellings taken as words)
+                    var flag = 0
+                    if (fields["possibly_offensive"] == "true") flag = flag or DictionaryWriter.POSSIBLY_OFFENSIVE
+                    if (fields["not_a_word"] == "true") flag = flag or DictionaryWriter.NOT_A_WORD
+                    if (flag != 0) flags[word] = flag
+                }
                 if (read.size > MAX_WORDS) return Parsed.NotList("More than $MAX_WORDS words")
                 continue
             }
             lines++
             // A tab, spaces, a comma or a semicolon between the word and its frequency (a CSV export too)
             val fields = line.split('\t', ' ', ',', ';').filter { it.isNotEmpty() }
+            // Separators alone (an empty CSV row): a bad line, not the whole list refused (review)
+            if (fields.isEmpty()) {
+                bad++
+                continue
+            }
             val word = fields[0]
             val frequency = fields.getOrNull(1)?.toDoubleOrNull()
             if (fields.size > 2 || (fields.size == 2 && (frequency == null || frequency < 0 || frequency.isNaN() || frequency.isInfinite())) || !isWord(word)) {
@@ -78,7 +92,7 @@ object WordList {
         if (read.isEmpty()) return Parsed.NotList("No words")
         // A few bad lines are let go in a short list made by hand (review: one phrase refused a list of fifty)
         if (bad > maxOf(lines * MAX_BAD_SHARE, MAX_BAD_LINES)) return Parsed.NotList("$bad of $lines lines aren't a word")
-        return Parsed.Words(scaled(read))
+        return Parsed.Words(scaled(read), flags)
     }
 
     /** A word as the keyboard learns them: no whitespace or control characters, at most a dictionary's longest. */

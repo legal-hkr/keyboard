@@ -4,7 +4,7 @@ Builds the keyboard's bundled dictionaries: AOSP word lists (the "combined" text
 dictionaries, format version 2 (202), the format the keyboard reads (`dictionary/BinaryDictionary.kt`)
 and the one dictionaries added from files come in.
 
-    dictionaries/build.py                 # every list in dictionaries/sources, into app/src/main/assets/dictionaries
+    dictionaries/build.py                 # every list in dictionaries/sources (with its pairs, pairs.py), into app/src/main/assets/dictionaries
     dictionaries/build.py SOURCE OUTPUT   # one list
 
 The format follows AOSP LatinIME's FormatSpec (Apache 2.0): a header of attributes, then the words as a
@@ -353,9 +353,10 @@ def build(source, output):
     print("%s: %d words, %d pairs, %d shortcuts, %d bytes" % (os.path.basename(output), len(word_nodes), pairs, shortcuts, len(head) + len(body)))
 
 
+# Each dictionary's word list, its word pairs where it has them (`pairs.py`, see README.md), and the file it becomes
 SOURCES = {
-    "pl_wordlist.combined.gz": "main_pl.dict",
-    "en_US_wordlist.combined.gz": "main_en_US.dict",
+    "pl_wordlist.combined.gz": ("pl_pairs.tsv.gz", "main_pl.dict"),
+    "en_US_wordlist.combined.gz": ("en_US_pairs.tsv.gz", "main_en_US.dict"),
 }
 
 
@@ -364,7 +365,18 @@ if __name__ == "__main__":
     if len(sys.argv) == 3:
         build(sys.argv[1], sys.argv[2])
     else:
+        import tempfile
+        import pairs
         assets = os.path.join(here, "..", "app", "src", "main", "assets", "dictionaries")
         os.makedirs(assets, exist_ok=True)
-        for source, output in SOURCES.items():
-            build(os.path.join(here, "sources", source), os.path.join(assets, output))
+        for source, (pair_file, output) in SOURCES.items():
+            wordlist = os.path.join(here, "sources", source)
+            pair_path = os.path.join(here, "sources", pair_file)
+            if os.path.exists(pair_path):
+                # The word list with its pairs as bigram= lines, built from that
+                with tempfile.TemporaryDirectory() as folder:
+                    combined = os.path.join(folder, source)
+                    pairs.combine(wordlist, pair_path, combined)
+                    build(combined, os.path.join(assets, output))
+            else:
+                build(wordlist, os.path.join(assets, output))

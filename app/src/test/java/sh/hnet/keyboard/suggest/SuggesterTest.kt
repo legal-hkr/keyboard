@@ -16,6 +16,26 @@ class SuggesterTest {
     private fun Suggestions.words() = listOfNotNull(left?.word, middle?.word, right?.word)
 
     @Test
+    fun `the whitelist changes a real word only by an apostrophe or capitals, never a learned one or capitals typed (owner, 7 Dec 2026)`() {
+        assertEquals("I'll", english.suggest("ill").correction)
+        assertEquals("let's", english.suggest("lets").correction)
+        // "hid" is a word, "his" more than an apostrophe away
+        assertNull(english.suggest("hid").correction)
+        assertNull(english.suggest("ID").correction)
+        val words = sh.hnet.keyboard.learn.UserWords()
+        words.learn("ill", "en", 1)
+        val learning = Suggester(listOf(SuggestFixtures.english), java.util.Locale.US, words)
+        assertNull(learning.suggest("ill").correction)
+    }
+
+    @Test
+    fun `a word with capitals inside keeps them at a sentence's start (review)`() {
+        val typed = english.suggest("Iphone")
+        val all = listOfNotNull(typed.left, typed.middle, typed.right).map { it.word }
+        assertTrue(all.none { it == "IPhone" })
+    }
+
+    @Test
     fun `a language without a dictionary offers its learned words and corrects nothing (SPEC 3-12)`() {
         val words = sh.hnet.keyboard.learn.UserWords()
         words.learn("nicht", "de", 1)
@@ -167,7 +187,8 @@ class SuggesterTest {
         val polishSentence = listOf("czy", "to", "jest", "prawda")
         val englishSentence = listOf("is", "it", "really", "true")
         val toPolish = both.languageWeights(polishSentence)
-        assertTrue(toPolish.getValue("pl") > toPolish.getValue("en"))
+        // 70:30 is about 24 steps at 20 a doubling (review: only the sign was checked)
+        assertTrue(toPolish.getValue("pl") - toPolish.getValue("en") in 24..25)
         val toEnglish = both.languageWeights(englishSentence)
         assertTrue(toEnglish.getValue("en") > toEnglish.getValue("pl"))
         // Nothing tells: the keyboard's own language (English) leads
@@ -204,6 +225,6 @@ class SuggesterTest {
         repeat(5) { words.forEach { polish.suggest(it) } }
         val each = (System.nanoTime() - start) / 1_000_000.0 / (5 * words.size)
         // Generous: a busy build machine is slower; the desktop takes a few milliseconds
-        assertTrue("$each ms a word", each < 200)
+        assertTrue("$each ms a word", each < 50)
     }
 }

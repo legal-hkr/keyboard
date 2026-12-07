@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -173,10 +174,21 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
             }
         }
         controller.sideColumn?.let { SideButtons(controller, it, Modifier.dimmed(dim)) }
-        controller.preview?.let { PreviewBubble(controller, it, measures, geometry.width) }
-        controller.popup?.let { PopupView(it, measures, geometry.width) }
+        Overlays(controller, measures, geometry.width)
     }
-    // Long presses and Delete's repeats: the touch machine's next deadline
+    Ticker(controller)
+}
+
+/** The key preview and the popup over the keys: their own scope, so a key's press doesn't compose the whole keys area again (review). */
+@Composable
+private fun Overlays(controller: KeyboardController, measures: Measures, width: Float) {
+    controller.preview?.let { PreviewBubble(controller, it, measures, width) }
+    controller.popup?.let { PopupView(it, measures, width) }
+}
+
+/** Long presses and Delete's repeats: the touch machine's next deadline, in a scope of its own (review). */
+@Composable
+private fun Ticker(controller: KeyboardController) {
     val deadline = controller.deadline
     LaunchedEffect(deadline) {
         deadline ?: return@LaunchedEffect
@@ -546,16 +558,14 @@ private val BUBBLE_SHAPE = RoundedCornerShape(16.dp)
 
 /** How far the keys and the strip's buttons are faded: all the way while a popup is open (a long press's list; owner, 6 Dec 2026); faded with M3's fast effects. */
 @Composable
-internal fun popupDim(controller: KeyboardController): Float {
-    val dim by animateFloatAsState(if (controller.popup != null) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dim")
-    return dim
-}
+internal fun popupDim(controller: KeyboardController): State<Float> =
+    // A state, read only where it's drawn: a fade doesn't compose the keys and the strip again at every frame (review)
+    animateFloatAsState(if (controller.popup != null) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "dim")
 
 /**
  * Fades what this draws towards the keyboard's ground by [progress] (owner, 6 Dec 2026: the keys and buttons come close to the ground, darker on the dark one, lighter on the light one; a scrim, which only darkens, was tried and dropped): as a whole, down to M3's disabled opacity, as M3 shows what doesn't respond for now.
  */
-internal fun Modifier.dimmed(progress: Float): Modifier =
-    if (progress <= 0f) this else graphicsLayer { alpha = 1f - progress * (1f - DISABLED_ALPHA) }
+internal fun Modifier.dimmed(progress: State<Float>): Modifier = graphicsLayer { alpha = 1f - progress.value * (1f - DISABLED_ALPHA) }
 
 /** M3's opacity for disabled content (its components' 38%). */
 private const val DISABLED_ALPHA = 0.38f

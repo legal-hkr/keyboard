@@ -9,10 +9,11 @@ data class UserPair(val first: String, val second: String, val language: String,
 /**
  * The pairs of words the user types, for next-word prediction from them (owner, 6 Dec 2026: no dictionary has pairs under a license the project takes, the user's own typing has): a pair is predicted after the first word once it was typed [USES_TO_PREDICT] times. Pure and thread-safe, as [UserWords]; at most [MAX_PAIRS], the least recently used going first.
  *
- * Kept by recency (a map in access order: the eldest goes, no sorting) and indexed by the first word, so a prediction reads only that word's pairs (review: every space scanned and sorted them all).
+ * Kept in the order last recorded (the eldest goes, no sorting; reading a pair for a prediction doesn't refresh it) and indexed by the first word, so a prediction reads only that word's pairs (review: every space scanned and sorted them all).
  */
 class UserPairs {
-    private val pairs = LinkedHashMap<Key, UserPair>(16, 0.75f, true)
+    // In the order last recorded (put moves a pair to the end); reading one for a prediction doesn't make it recent (review: shown pairs never aged)
+    private val pairs = LinkedHashMap<Key, UserPair>()
     private val byFirst = HashMap<First, MutableSet<Key>>()
 
     @Volatile
@@ -33,7 +34,7 @@ class UserPairs {
         if (first.isBlank() || second.isBlank()) return
         val key = key(first, second, language)
         val known = pairs[key]
-        put(key, UserPair(known?.first ?: first, known?.second ?: second, language, (known?.count ?: 0) + 1, now))
+        put(key, UserPair(known?.first ?: first, known?.second ?: second, language, saturated(known?.count ?: 0), now))
         changes++
         trim()
     }
@@ -58,6 +59,10 @@ class UserPairs {
             .distinctBy { it.lowercase() }
             .take(limit)
     }
+
+    /** How often [second] followed [first] in [languages] (any capitals). */
+    @Synchronized
+    fun count(first: String, second: String, languages: List<String>): Int = languages.sumOf { language -> pairs[key(first, second, language)]?.count ?: 0 }
 
     /** [second] no longer predicted after [first] in any of [languages]. */
     @Synchronized
@@ -112,7 +117,7 @@ class UserPairs {
     fun replace(list: List<UserPair>) {
         pairs.clear()
         byFirst.clear()
-        for (pair in list.sortedBy { it.lastUsed }) if (pair.first.isNotBlank() && pair.second.isNotBlank() && pair.count > 0) put(key(pair.first, pair.second, pair.language), pair)
+        for (pair in list.sortedBy { it.lastUsed }) if (pair.first.isNotBlank() && pair.second.isNotBlank() && pair.count > 0) put(key(pair.first, pair.second, pair.language), pair.copy(count = pair.count.coerceAtMost(MAX_COUNT)))
         changes++
         trim()
     }
@@ -142,5 +147,10 @@ class UserPairs {
         const val USES_TO_PREDICT = 2
 
         const val MAX_PAIRS = 30_000
+
+        /** A count stops here (review: a hand-edited backup's Int.MAX_VALUE turned negative and lost the pair). */
+        const val MAX_COUNT = 1_000_000
+
+        internal fun saturated(count: Int) = if (count >= MAX_COUNT) MAX_COUNT else count + 1
     }
 }

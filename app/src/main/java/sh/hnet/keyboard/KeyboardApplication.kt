@@ -94,20 +94,32 @@ class KeyboardApplication : Application() {
             val words = if (readWords) userWordsStore.read() else null
             val pairs = if (readPairs) userPairsStore.read() else null
             mainThread.post {
-                if (words != null) {
+                // From what's known now, not when the read began: Forget all may have set the pairs meanwhile (review: the file's came back over it)
+                val current = learnedRead
+                if (words != null && current?.first != true) {
                     userWords.replace(words)
                     savedWords = userWords.changes
                 }
-                if (pairs != null) {
+                if (pairs != null && current?.second != true) {
                     userPairs.replace(pairs)
                     savedPairs = userPairs.changes
+                    // Words removed on the page while the pairs couldn't be read: their pairs go now, after the mark of what's saved, so the next save writes it (review)
+                    pendingPairRemovals.forEach { (word, language) -> userPairs.removeWord(word, language) }
+                    pendingPairRemovals.clear()
                 }
-                val read = (known?.first == true || words != null) to (known?.second == true || pairs != null)
+                val read = (current?.first == true || words != null) to (current?.second == true || pairs != null)
                 learnedRead = read
                 waiting.toList().forEach { it(read) }
                 waiting.clear()
             }
         }
+    }
+
+    private val pendingPairRemovals = ArrayList<Pair<String, String>>()
+
+    /** The pairs of [word] in [language] forgotten (the word removed on the page): now where the pairs were read, else once they are (review: they came back with a later read). Main thread. */
+    fun removeWordPairs(word: String, language: String) {
+        if (learnedRead?.second == true) userPairs.removeWord(word, language) else pendingPairRemovals += word to language
     }
 
     /** Every pair forgotten, its file too where it couldn't be read (Forget all learned words: the pairs go with the words, owner 6 Dec 2026; review: an unread file would bring them back). Main thread. */

@@ -5,7 +5,6 @@ import kotlin.math.truncate
 
 /** Cursor moves from the trackpad: characters (negative: left) and lines (negative: up). */
 data class Steps(val characters: Int, val lines: Int) {
-    val isEmpty: Boolean get() = characters == 0 && lines == 0
 }
 
 /**

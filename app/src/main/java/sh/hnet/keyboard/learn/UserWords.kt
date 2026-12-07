@@ -41,7 +41,7 @@ class UserWords {
     fun use(word: String, language: String, now: Long): Boolean {
         val key = key(word, language)
         val known = words[key]
-        val uses = (known?.uses ?: 0) + 1
+        val uses = UserPairs.saturated(known?.uses ?: 0)
         val learned = known?.learned == true || uses >= USES_TO_LEARN
         words[key] = UserWord(known?.word ?: word, language, uses, learned, now, manual = known?.manual == true)
         changed()
@@ -113,7 +113,15 @@ class UserWords {
 
     /** The learned words of [language]. */
     @Synchronized
-    fun learned(language: String): List<UserWord> = words.values.filter { it.learned && it.language == language }
+    fun learned(language: String): List<UserWord> {
+        // Kept until a change: read at every letter typed, by each language's source (review: up to 21,000 entries copied each time)
+        learnedCache[language]?.takeIf { it.first == changes }?.let { return it.second }
+        val list = words.values.filter { it.learned && it.language == language }
+        learnedCache[language] = changes to list
+        return list
+    }
+
+    private val learnedCache = HashMap<String, Pair<Long, List<UserWord>>>()
 
     /** Every word, learned or seen, to be saved. */
     @Synchronized
@@ -123,16 +131,18 @@ class UserWords {
     @Synchronized
     fun replace(list: List<UserWord>) {
         words.clear()
-        for (word in list) if (word.word.isNotBlank() && word.uses > 0) words[key(word.word, word.language)] = word
+        for (word in list) if (word.word.isNotBlank() && word.uses > 0) words[key(word.word, word.language)] = word.copy(uses = word.uses.coerceAtMost(UserPairs.MAX_COUNT))
         changed()
         trim()
     }
 
     private fun trim() {
-        val seen = words.values.filter { !it.learned }
-        if (seen.size > MAX_SEEN) seen.sortedBy { it.lastUsed }.take(seen.size - MAX_SEEN).forEach { words.remove(key(it.word, it.language)) }
-        val learned = words.values.filter { it.learned }
-        if (learned.size > MAX_LEARNED) learned.sortedBy { it.lastUsed }.take(learned.size - MAX_LEARNED).forEach { words.remove(key(it.word, it.language)) }
+        // Counted in one pass without copies: run at every word typed (review); the sorting only when over a limit
+        var seen = 0
+        var learned = 0
+        for (word in words.values) if (word.learned) learned++ else seen++
+        if (seen > MAX_SEEN) words.values.filter { !it.learned }.sortedBy { it.lastUsed }.take(seen - MAX_SEEN).forEach { words.remove(key(it.word, it.language)) }
+        if (learned > MAX_LEARNED) words.values.filter { it.learned }.sortedBy { it.lastUsed }.take(learned - MAX_LEARNED).forEach { words.remove(key(it.word, it.language)) }
     }
 
     companion object {

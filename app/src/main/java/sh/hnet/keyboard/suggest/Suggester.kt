@@ -5,7 +5,9 @@ import kotlin.math.ln
 import kotlin.math.roundToInt
 import sh.hnet.keyboard.dictionary.BinaryDictionary
 import sh.hnet.keyboard.dictionary.DictionaryFormatException
+import sh.hnet.keyboard.dictionary.DictionaryWord
 import sh.hnet.keyboard.dictionary.Folding
+import sh.hnet.keyboard.learn.UserPairs
 import sh.hnet.keyboard.learn.UserWords
 
 /** One of the strip's three slots (SPEC §6.2): a word and what it is to the typed one; [learned] where it's one of the user's words and no dictionary's (a long press offers to forget it, SPEC §6.5). */
@@ -38,8 +40,8 @@ data class Suggestions(val typed: String, val left: Suggestion?, val middle: Sug
 
 /** A dictionary the suggester searches: its language ("pl"), the trie and the keys' neighbors of its layout. */
 class Source(val language: String, val dictionary: BinaryDictionary, proximity: Proximity) {
-    internal val search = TrieSearch(dictionary, proximity)
     internal val measure = Measure(proximity)
+    internal val search = TrieSearch(dictionary, measure)
 }
 
 /** The settings that change the suggestions (SPEC §16.2, Typing; stored with the Settings pages, 2e). */
@@ -59,23 +61,25 @@ data class SuggestOptions(
  * - A typo is corrected when the best candidate is a whole word within the typed word's length's budget and the dictionary's whitelist (AOSP's "ill" → "I'll") always is.
  * - Capitals as typed carry over: a first capital, or all of them; a dictionary word's own capitals stay ("Warszawa").
  */
-class Suggester(private val sources: List<Source>, private val locale: Locale, private val userWords: UserWords? = null) {
+class Suggester(private val sources: List<Source>, private val locale: Locale, private val userWords: UserWords? = null, private val userPairs: UserPairs? = null) {
     /** The keyboard's own language has a dictionary: without one (learned words alone, SPEC §3.12) nothing is corrected. */
     val corrects: Boolean = sources.firstOrNull()?.dictionary !== BinaryDictionary.EMPTY
 
-    /** The suggestions for [typed] after [previous] (the sentence's completed words, the last one last), with [options]. */
-    fun suggest(typed: String, previous: List<String> = emptyList(), options: SuggestOptions = SuggestOptions()): Suggestions {
+    /**
+     * The suggestions for [typed] after [previous] (the sentence's completed words, the last one last), with [options]. [context] is the word right before it in the same sentence (only spaces between), where there is one: the two-word model's context (owner, 7 Dec 2026; Mays, Damerau & Mercer's n-gram model, Gboard's).
+     */
+    fun suggest(typed: String, previous: List<String> = emptyList(), options: SuggestOptions = SuggestOptions(), context: String? = null): Suggestions {
         if (typed.isEmpty() || sources.isEmpty()) return Suggestions.NONE
-        if (!corrects && options.autocorrect) return suggest(typed, previous, options.copy(autocorrect = false))
+        if (!corrects && options.autocorrect) return suggest(typed, previous, options.copy(autocorrect = false), context)
         return try {
-            suggestIn(typed, previous, options)
+            suggestIn(typed, previous, options, context)
         } catch (_: DictionaryFormatException) {
             // A damaged dictionary: typing goes on without suggestions
             Suggestions.NONE
         }
     }
 
-    private fun suggestIn(typed: String, previous: List<String>, options: SuggestOptions): Suggestions {
+    private fun suggestIn(typed: String, previous: List<String>, options: SuggestOptions, context: String?): Suggestions {
         val weights = languageWeights(previous)
         val casing = Casing.of(typed)
         val length = typed.codePointCount(0, typed.length)
@@ -104,24 +108,35 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
                 }
             }
         }
+        // The word before raises what follows it: the user's pairs more than the dictionary's (owner, 7 Dec 2026)
+        if (context != null) for ((word, entry) in scored) scored[word] = Scored(entry.candidate, entry.score + pairBonus(context, word, entry.candidate.frequency, options.learned))
         val ranked = scored.values.sortedByDescending { it.score }
 
         val valid = isWord(typed, options.learned)
         val lower = typed.lowercase(locale)
-        // A dictionary's whitelist ("ill" → "I'll") even for its own word, but not for another dictionary's word: English's "i" → "I" leaves Polish "i" alone (review)
-        val whitelisted = sources.firstNotNullOfOrNull { source ->
-            source.dictionary.corrections(lower).firstOrNull()?.takeIf { sources.none { other -> other !== source && other.knows(typed, lower) } }
+        // A dictionary's whitelist ("ill" → "I'll"), not for another dictionary's word (English's "i" → "I" leaves Polish "i" alone; review); for a word of its own only where it differs by an apostrophe or capitals (owner, 7 Dec 2026: 52 of AOSP's 99 English ones are real words, "hid" → "his"), never for a learned word or one typed in capitals ("ID" → "I'D")
+        val typedLearnedWord = options.learned && userWords != null && sources.any { userWords.isLearned(typed, it.language) }
+        val whitelisted = if (typedLearnedWord || casing == Casing.ALL) null else sources.firstNotNullOfOrNull { source ->
+            source.dictionary.corrections(lower).firstOrNull()
+                ?.takeIf { sources.none { other -> other !== source && other.knows(typed, lower) } }
+                ?.takeIf { target -> !valid || bare(target) == bare(lower) }
         }
+        // A real word and its whitelist form (lets / let's): a confusion set, decided by the word before (owner, 7 Dec 2026; Golding & Roth); at a sentence's start the whitelist form
+        val confusable = whitelisted?.takeIf { valid }
+        val decided = confusable?.let { other -> if (previous.isEmpty()) Form.OTHER else decide(context, typed, other, options.learned) }
         val correction = when {
             !options.autocorrect -> null
+            confusable != null -> confusable.takeIf { decided == Form.OTHER }
             whitelisted != null -> whitelisted
             valid -> null
             else -> correctionFor(typed, length, ranked, options)
         }?.let { casing.apply(it, locale) }?.takeIf { it != typed }
         // Possibly offensive words only where the typed word is one of their forms (review)
         val folded = Folding.fold(typed)
-        val shown = ranked.filter { !it.candidate.possiblyOffensive || Folding.fold(it.candidate.word) == folded }
-            .map { casing.apply(it.candidate.word, locale) to it.candidate.learned }.filter { it.first != typed }.distinctBy { it.first }
+        // The confusion set's other form, where it isn't put in, first among the others: one tap away, and the tap teaches the pair (owner, 7 Dec 2026)
+        val waiting = confusable?.takeIf { correction == null }?.let { casing.apply(it, locale) to false }
+        val shown = (listOfNotNull(waiting) + ranked.filter { !it.candidate.possiblyOffensive || Folding.fold(it.candidate.word) == folded }
+            .map { casing.apply(it.candidate.word, locale) to it.candidate.learned }).filter { it.first != typed }.distinctBy { it.first }
         val learnedWords = shown.filter { it.second }.map { it.first }.toSet()
         fun alternative(word: String) = Suggestion(word, Suggestion.Kind.ALTERNATIVE, word in learnedWords)
         // The typed word is removable where it's one of the user's words only
@@ -129,12 +144,11 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
 
         return if (correction != null) {
             // The pill only where space changes the word ("I" typed is no correction to "I")
-            val fixed = correction
             Suggestions(
                 typed,
                 left = Suggestion(typed, Suggestion.Kind.TYPED, typedLearned),
-                middle = Suggestion(fixed, Suggestion.Kind.CORRECTION, fixed in learnedWords),
-                right = shown.firstOrNull { it.first != fixed }?.let { alternative(it.first) },
+                middle = Suggestion(correction, Suggestion.Kind.CORRECTION, correction in learnedWords),
+                right = shown.firstOrNull { it.first != correction }?.let { alternative(it.first) },
             )
         } else {
             Suggestions(
@@ -208,6 +222,104 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
 
     private class Scored(val candidate: Candidate, val score: Int)
 
+    /** A confusion set's two forms: the typed one, or the other. */
+    private enum class Form { TYPED, OTHER, UNKNOWN }
+
+    /**
+     * Which of [typed] and [other] the word before ([context]) favors: the user's pairs first (their own way of writing), else the dictionary's pairs, each only with a clear margin (Wilcox-O'Hearn: detecting is the hard part; no change where it's unsure); no word before (after a comma, say): unknown.
+     */
+    private fun decide(context: String?, typed: String, other: String, learned: Boolean): Form {
+        context ?: return Form.UNKNOWN
+        val languages = sources.map { it.language }
+        if (learned && userPairs != null) {
+            val typedCount = userPairs.count(context, typed, languages)
+            val otherCount = userPairs.count(context, other, languages)
+            if (typedCount + otherCount > 0) return when {
+                otherCount > typedCount -> Form.OTHER
+                typedCount > otherCount -> Form.TYPED
+                else -> Form.UNKNOWN
+            }
+        }
+        val typedPair = dictionaryPair(context, typed)
+        val otherPair = dictionaryPair(context, other)
+        return when {
+            otherPair != null && (typedPair == null || otherPair - typedPair >= PAIR_MARGIN) -> Form.OTHER
+            typedPair != null && (otherPair == null || typedPair - otherPair >= PAIR_MARGIN) -> Form.TYPED
+            else -> Form.UNKNOWN
+        }
+    }
+
+    /**
+     * Whether [other] fits before [next] clearly better than [typed] did, with the word before ([context]) too: the context after a word (owner, 7 Dec 2026: "lets go" → "let's go"). The user's pairs first, then the dictionary's, with the same margin.
+     */
+    fun prefersBefore(typed: String, other: String, next: String, context: String?, learned: Boolean): Boolean {
+        val languages = sources.map { it.language }
+        if (learned && userPairs != null) {
+            val typedCount = userPairs.count(typed, next, languages) + (context?.let { userPairs.count(it, typed, languages) } ?: 0)
+            val otherCount = userPairs.count(other, next, languages) + (context?.let { userPairs.count(it, other, languages) } ?: 0)
+            if (typedCount + otherCount > 0) return otherCount > typedCount
+        }
+        val typedPair = dictionaryPair(typed, next)
+        val otherPair = dictionaryPair(other, next) ?: return false
+        return typedPair == null || otherPair - typedPair >= PAIR_MARGIN
+    }
+
+    /** The confusion set's other form of [word], where it has one (a real word whose whitelist form differs by an apostrophe or capitals); null else. */
+    fun otherForm(word: String): String? {
+        val lower = word.lowercase(locale)
+        if (Casing.of(word) == Casing.ALL || !isWord(word, learned = false)) return null
+        // Not another dictionary's word (review: English's "i" → "I" made Polish "i do" "I do" afterwards), as for the whitelist while typing
+        val other = sources.firstNotNullOfOrNull { source ->
+            source.dictionary.corrections(lower).firstOrNull()?.takeIf { sources.none { it !== source && it.knows(word, lower) } }
+        } ?: return null
+        return other.takeIf { bare(it) == bare(lower) }?.let { Casing.of(word).apply(it, locale) }
+    }
+
+    /** The words the dictionaries predict after [word] (their pairs, the likeliest first as each file keeps them), the keyboard's own first; none of their "not a word" or possibly offensive ones. */
+    fun nextWords(word: String, limit: Int): List<String> = try {
+        // Read until enough pass (review: the first few, filtered, could leave the strip short)
+        sources.flatMap { source ->
+            val usable = { next: DictionaryWord -> !next.notAWord && !next.possiblyOffensive }
+            source.dictionary.nextWords(word, limit * 2, usable).ifEmpty { source.dictionary.nextWords(word.lowercase(locale), limit * 2, usable) }
+        }
+            .map { it.word }
+            .distinctBy { it.lowercase(locale) }
+            .take(limit)
+    } catch (_: DictionaryFormatException) {
+        emptyList()
+    }
+
+    /** [second]'s frequency after [first] in the dictionaries (their pairs; [first] as typed or in lower case, [second] as spelled or in lower case); null where none has it. */
+    private fun dictionaryPair(first: String, second: String): Int? = try {
+        val tables = pairTables(first)
+        sources.indices.mapNotNull { index ->
+            listOf(second, second.lowercase(locale)).distinct().firstNotNullOfOrNull { sources[index].dictionary.pairFrequency(tables[index], it) }
+        }.maxOrNull()
+    } catch (_: DictionaryFormatException) {
+        null
+    }
+
+    /** Each source's pairs of [first] (as typed, else in lower case), kept for the last first word: asked for every candidate at every letter with the same one (review of the pairs' speed: 9 ms a word after "i"). */
+    private fun pairTables(first: String): List<Map<Int, Int>> {
+        pairCache?.takeIf { it.first == first }?.let { return it.second }
+        val tables = sources.map { source -> source.dictionary.pairsOf(first).ifEmpty { source.dictionary.pairsOf(first.lowercase(locale)) } }
+        pairCache = first to tables
+        return tables
+    }
+
+    @Volatile
+    private var pairCache: Pair<String, List<Map<Int, Int>>>? = null
+
+    /** What the word before adds to [word]'s score: a pair the user typed (up to 4 counts), or the dictionary's pair above the word's own frequency, the larger. */
+    private fun pairBonus(context: String, word: String, frequency: Int, learned: Boolean): Int {
+        val user = if (learned && userPairs != null) minOf(userPairs.count(context, word, sources.map { it.language }), 4) * USER_PAIR_STEPS else 0
+        val dictionary = dictionaryPair(context, word)?.let { (it - frequency).coerceIn(0, MAX_PAIR_BONUS) } ?: 0
+        return maxOf(user, dictionary)
+    }
+
+    /** A word without its apostrophes, in lower case: "I'll" and "ill" are the same letters. */
+    private fun bare(word: String): String = word.filter { it != '\'' && it != '’' }.lowercase(locale)
+
     /** How the typed word was capitalized, to give the suggestions the same (a dictionary word's own capitals stay). */
     private enum class Casing {
         LOWER,
@@ -216,7 +328,8 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
 
         fun apply(word: String, locale: Locale): String = when (this) {
             LOWER -> word
-            FIRST -> word.replaceFirstChar { it.titlecase(locale) }
+            // A word with capitals of its own inside ("iPhone", "eBay") keeps them at a sentence's start (review: "IPhone")
+            FIRST -> if (word.drop(1).any { it.isUpperCase() }) word else word.replaceFirstChar { it.titlecase(locale) }
             ALL -> word.uppercase(locale)
         }
 
@@ -243,6 +356,15 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
          * The dictionaries' frequencies are logarithmic, about 20 steps for each doubling of a word's use (AOSP's lists: "w" at 218 and "się" at 202 are used about 2.2 times apart in Polish); 20× is 86 steps. An estimate, checked by the tests' examples (SPEC §6.7: "sad" and "sąd", "laka" and "łąka").
          */
         const val STEPS_FOR_20X = 86
+
+        /** A clear margin between a confusion set's two forms in the dictionary's pairs: about twice as likely (20 steps a doubling). */
+        const val PAIR_MARGIN = 20
+
+        /** What each time the user typed a pair adds to its second word after its first (at most four times). */
+        const val USER_PAIR_STEPS = 12
+
+        /** The most a dictionary's pair adds to a word's score. */
+        const val MAX_PAIR_BONUS = 40
 
         /** 70:30 in frequency steps (the same scale): ln(0.7) and ln(0.3) at 20 steps a doubling, the difference about 24. */
         val LEADING_BONUS = (ln(0.7) / ln(2.0) * 20).roundToInt()

@@ -116,8 +116,8 @@ class UserWordsTest {
     fun `learned words are offered, kept as typed and removable from the strip`() {
         val words = UserWords()
         val polish = Suggester(listOf(SuggestFixtures.polish), Locale.forLanguageTag("pl"), words)
-        // Not learned: corrected away
-        assertTrue(polish.suggest("zolwikk").correction != null || !polish.isWord("zolwikk"))
+        // Not learned: no word (review: the old check always held)
+        assertFalse(polish.isWord("zolwikk"))
         words.learn("zolwikk", "pl", 1)
         polish.suggest("zolwikk").let {
             assertNull(it.correction)

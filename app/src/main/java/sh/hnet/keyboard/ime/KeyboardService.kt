@@ -175,18 +175,21 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         savedState.performRestore(null)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         unlocked.value = getSystemService(UserManager::class.java).isUserUnlocked
-        controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(phoneLanguage()), SystemClock::uptimeMillis)
-        controller.locked = !unlocked.value
         preferences = Preferences(this)
+        val settings = runBlocking { preferences.settings.first() }
+        // The keyboard Android has as current (it remembers it across restarts) where the user's list has it, else the phone's language: a fallback switch here would make Android's answer look like an earlier switch's and drop it (review)
+        val current = getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let(::tagOf)?.takeIf { tag -> settings.languages.any { it.tag == tag } }
+        controller = KeyboardController(Editor(this), feedback, store, store.keyboardFor(current ?: phoneLanguage()), SystemClock::uptimeMillis)
+        controller.locked = !unlocked.value
         keysWanted.value = runBlocking { preferences.keysOverPhysical.first() }
         // The settings and one-handed mode before the first frame (a tiny file: the number row changes the height, one-handed the width), then every change from the app's pages
-        controller.update(runBlocking { preferences.settings.first() })
+        controller.update(settings)
         controller.restore(runBlocking { preferences.oneHanded.first() })
         // The user's languages, then the one Android has as current (it remembers it across restarts); the user's switches go back to Android as its subtype
         // Android hears of a switch from the first list on: the phone's language may not be on it (review)
         controller.onKeyboard = { keyboard -> subtypeOf(keyboard.tag)?.let { switchInputMethod(methodId, it) } }
         updateKeyboards()
-        getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it)) }
+        getSystemService(InputMethodManager::class.java).currentInputMethodSubtype?.let { controller.selectLanguage(tagOf(it), chosenByUser = false) }
         controller.onOneHanded = { value -> lifecycleScope.launch { preferences.setOneHanded(value) } }
         appLanguages = runBlocking { preferences.appLanguages.first() }
         controller.onLanguageChosen = { tag ->
@@ -297,6 +300,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         followTheme()
+        // A part the app has read since (the pairs, read later by the Learned words page): taken up without reading again; a file that can't be read is tried again only at the unlock and on the page (review: every field read and parsed it)
+        app.learnedRead?.let { (words, pairs) ->
+            if (pairs && controller.userPairs == null) controller.userPairs = app.userPairs
+            if (words && controller.userWords == null) controller.userWords = app.userWords
+        }
         // The phone's language is read live: the pairing follows it (SPEC §3.11)
         updateKeyboards()
         // A field of another app than the last: its remembered language (SPEC §3.11); within one app the language stays as the user left it
@@ -429,7 +437,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
 
     /** Reads the user's words and pairs once the phone is unlocked (their files are in credential-encrypted storage), through the app (the Learned words page may have read them already); the keyboard learns from then on (SPEC §11). Each part where its file could be read: one that can't be leaves that part off, and nothing is saved over it (review). */
     private fun readUserWords() {
-        if (controller.userWords != null) return
+        // Both parts, or the one still missing: the pairs read later (by the Learned words page) reach the keyboard too (review)
+        if (controller.userWords != null && controller.userPairs != null) return
         app.readLearned { (words, pairs) ->
             if (pairs) controller.userPairs = app.userPairs
             if (words) controller.userWords = app.userWords
@@ -466,7 +475,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         // A language without a dictionary: its learned words alone, nothing corrected, no partner (SPEC §3.12; review: the partner's alone corrected German into Polish)
         val sources = if (own == null) listOf(Source(keyboard.tag, BinaryDictionary.EMPTY, proximity))
         else listOf(Source(keyboard.tag, own, proximity)) + listOfNotNull(keyboard.partner?.let { partner -> dictionaryOf(partner.tag)?.let { Source(partner.tag, it, proximity) } })
-        Suggester(sources, keyboard.locale, app.userWords)
+        Suggester(sources, keyboard.locale, app.userWords, app.userPairs)
     }
 
     /** A language's dictionary: the bundled one, else one added from a file (after the first unlock); null where there's none. */

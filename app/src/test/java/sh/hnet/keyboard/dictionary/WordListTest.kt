@@ -34,6 +34,23 @@ class WordListTest {
     }
 
     @Test
+    fun `AOSP's flags come through to the dictionary, an empty CSV row is a bad line (review)`() {
+        val combined = "dictionary=main:xx,locale=xx\n word=good,f=200,flags=\n word=badword,f=100,possibly_offensive=true\n word=alot,f=80,not_a_word=true\n"
+        val parsed = WordList.parse(combined.toByteArray()) as WordList.Parsed.Words
+        val read = BinaryDictionary.read(ByteBuffer.wrap(DictionaryWriter.write(parsed.words, mapOf(BinaryDictionary.LOCALE to "xx"), parsed.flags)))
+        assertTrue(read.word("badword")!!.possiblyOffensive)
+        assertTrue(read.word("good")!!.let { !it.possiblyOffensive && !it.notAWord })
+        assertTrue(read.word("alot")!!.notAWord)
+        assertEquals(setOf("der", "und"), words("der,216\n,\nund;213\n").keys)
+    }
+
+    @Test
+    fun `Latin Extended Additional folds as the rest of Latin (review)`() {
+        assertEquals("e", Folding.fold("ế"))
+        assertEquals("o", Folding.fold("ộ"))
+    }
+
+    @Test
     fun `binary data, a sentence per line or no words at all is no word list`() {
         assertTrue(WordList.parse(byteArrayOf(0x9B.toByte(), 0xC1.toByte(), 0x3A, 0xFE.toByte(), 0, 1)) is WordList.Parsed.NotList)
         assertTrue(WordList.parse("Das ist ein Satz\nnoch ein Satz\n".toByteArray()) is WordList.Parsed.NotList)

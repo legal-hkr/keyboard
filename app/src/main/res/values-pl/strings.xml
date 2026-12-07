@@ -6,12 +6,14 @@
     <string name="title_settings_about">O aplikacji</string>
     <string name="label_version_value">Wersja %s</string>
     <string name="button_cancel">Anuluj</string>
-    <string name="msg_about_privacy">Aplikacja nie ma dostępu do Internetu. Nic, co wpisujesz, nie opuszcza telefonu. Nauczone słowa i historia schowka są przechowywane tylko w telefonie.</string>
+    <string name="msg_about_privacy">Aplikacja nie ma dostępu do Internetu. Nic, co wpisujesz, nie opuszcza telefonu. Nauczone słowa są przechowywane tylko w telefonie.</string>
     <string name="label_licenses">Licencje open source</string>
     <string name="desc_licenses">Składniki open source użyte w aplikacji</string>
     <string name="label_apache_license">Apache License 2.0</string>
     <string name="title_licenses_components">Składniki</string>
     <string name="title_licenses_dictionaries">Słowniki</string>
+    <string name="label_cc_by_4_license">Creative Commons Attribution 4.0 International (CC BY 4.0)</string>
+    <string name="label_cc_by_3_license">Creative Commons Attribution 3.0 Unported (CC BY 3.0)</string>
     <string name="label_bsd_license">BSD 3-Clause License</string>
     <string name="button_close">Zamknij</string>
     <string name="title_settings_group_app">Aplikacja</string>
@@ -112,7 +114,7 @@
     <string name="title_settings_typing">Pisanie</string>
     <string name="title_settings_group_corrections">Poprawki</string>
     <string name="title_settings_group_keys">Klawisze</string>
-    <string name="title_auto_capitals">Wielkie litery na początku zdań</string>
+    <string name="title_auto_capitals">Automatyczne wielkie litery</string>
     <string name="title_double_space_period">Podwójna spacja wstawia kropkę</string>
     <string name="title_number_row">Rząd cyfr</string>
     <string name="title_long_press_hints">Pokazuj znaki dostępne po przytrzymaniu</string>
@@ -205,6 +207,7 @@
     <string name="desc_restore_data">Dodaje nauczone słowa do obecnych</string>
     <string name="msg_data_backup_note">Nauczone słowa pochodzą z tego, co wpisujesz. W pliku kopii są zapisane jako zwykły tekst, który może przeczytać każdy.</string>
     <string name="msg_restore_data_summary">Nauczone słowa z kopii zostaną dodane do obecnych.</string>
+    <string name="error_data_not_saved">Przywrócono nauczone słowa, ale nie udało się ich zapisać. Klawiatura spróbuje ponownie.</string>
     <string name="msg_data_restored">Przywrócono nauczone słowa</string>
     <string name="error_data_backup_in_wizard"><![CDATA[Plik <b>%s</b> to kopia danych. Przywróć ją w Ustawieniach › Kopia zapasowa.]]></string>
     <!-- Stage 2e-2: Learned words -->
@@ -216,6 +219,12 @@
     <string name="title_edit_word">Edytuj słowo</string>
     <string name="button_save">Zapisz</string>
     <string name="hint_word">Słowo</string>
+    <plurals name="error_word_too_long">
+        <item quantity="one">Słowo może mieć najwyżej %d literę</item>
+        <item quantity="few">Słowo może mieć najwyżej %d litery</item>
+        <item quantity="many">Słowo może mieć najwyżej %d liter</item>
+        <item quantity="other">Słowo może mieć najwyżej %d litery</item>
+    </plurals>
     <string name="error_one_word">Wpisz jedno słowo bez spacji</string>
     <string name="button_forget_learned">Zapomnij nauczone słowa</string>
     <string name="title_forget_learned">Zapomnieć wszystkie nauczone słowa?</string>
@@ -226,10 +235,10 @@
     <string name="label_added_manually">Dodane ręcznie</string>
     <string name="content_description_clear_search">Wyczyść wyszukiwanie</string>
     <plurals name="desc_learned_words">
-        <item quantity="one">%d słowo</item>
-        <item quantity="few">%d słowa</item>
-        <item quantity="many">%d słów</item>
-        <item quantity="other">%d słowa</item>
+        <item quantity="one">%,d słowo</item>
+        <item quantity="few">%,d słowa</item>
+        <item quantity="many">%,d słów</item>
+        <item quantity="other">%,d słowa</item>
     </plurals>
     <string name="button_add">Dodaj</string>
     <string name="label_remove">Usuń</string>

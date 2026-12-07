@@ -35,8 +35,6 @@ data class Block(val rows: List<PanelRow>, val left: Float, val width: Float, va
 class KeyGeometry(val keys: List<KeyBox>, val width: Float, val height: Float) {
     /** The key whose touch cell holds the point; null outside every block (the split keyboard's gap, the one-handed keys' free side). */
     fun hit(x: Float, y: Float): KeyBox? = keys.firstOrNull { it.touch.contains(x, y) }
-
-    fun byId(id: Int): KeyBox? = keys.firstOrNull { it.key.id == id }
 }
 
 /**

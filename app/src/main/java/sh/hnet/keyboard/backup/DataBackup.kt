@@ -63,9 +63,10 @@ object DataBackup {
         } catch (e: IllegalArgumentException) {
             throw SerializationException(e.message ?: "Malformed backup")
         }
+        // Counts brought into range (review: a hand-edited Int.MAX_VALUE turned negative at the next use and lost the word)
         return file.copy(
-            learnedWords = entries("learnedWords") { Backup.json.decodeFromJsonElement(BackupWord.serializer(), it) }.filter { word(it.word) && it.language.isNotBlank() && it.uses > 0 },
-            learnedPairs = entries("learnedPairs") { Backup.json.decodeFromJsonElement(BackupPair.serializer(), it) }.filter { word(it.first) && word(it.second) && it.language.isNotBlank() && it.count > 0 },
+            learnedWords = entries("learnedWords") { Backup.json.decodeFromJsonElement(BackupWord.serializer(), it) }.filter { word(it.word) && it.language.isNotBlank() && it.uses > 0 }.map { it.copy(uses = it.uses.coerceAtMost(UserPairs.MAX_COUNT)) },
+            learnedPairs = entries("learnedPairs") { Backup.json.decodeFromJsonElement(BackupPair.serializer(), it) }.filter { word(it.first) && word(it.second) && it.language.isNotBlank() && it.count > 0 }.map { it.copy(count = it.count.coerceAtMost(UserPairs.MAX_COUNT)) },
         )
     }
 

@@ -57,8 +57,7 @@ object Costs {
 /**
  * Searches a dictionary's trie for the words close to a typed one (SPEC §6.2): a weighted Damerau–Levenshtein distance computed a row per letter down the trie ([Costs], neighbors by [Proximity], diacritics and capitals by [Folding]), pruned where every alignment is already over the budget, so only the branches near the typed word are read. Capitals cost nothing here; the suggester decides what they mean.
  */
-class TrieSearch(private val dictionary: BinaryDictionary, proximity: Proximity) {
-    private val measure = Measure(proximity)
+class TrieSearch(private val dictionary: BinaryDictionary, private val measure: Measure) {
 
     /**
      * The best [limit] candidates for [typed] (cheapest first among equals, by frequency less cost) within [budget] of edits; completions when [completions] and [typed] has at least two letters.

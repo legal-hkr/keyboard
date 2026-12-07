@@ -100,8 +100,9 @@ class BinaryDictionaryTest {
         // The pair's frequency as the file approximates it, above the word's own
         val cat = sample.nextWords("the").first()
         assertTrue(cat.frequency in 190..210)
-        // The bundled lists have no pairs yet
-        assertTrue(polish.nextWords("w").isEmpty())
+        // The bundled Polish has KWJP100's pairs, the most frequent first (owner, 7 Dec 2026)
+        assertEquals("tym", polish.nextWords("w", 3).first().word)
+        assertTrue(polish.pairsOf("dzień").isNotEmpty())
     }
 
     @Test
@@ -125,6 +126,8 @@ class BinaryDictionaryTest {
         }
         bytes.write(byteArrayOf(1, 0x10, 'c'.code.toByte(), 1))
         val dictionary = BinaryDictionary.read(ByteBuffer.wrap(bytes.toByteArray()))
+        // Refused when added from a file too, before any search (review)
+        assertTrue(AddedDictionaries.verify(dictionary, "xx") is AddedDictionaries.Added.NotDictionary)
         for (walk in listOf<() -> Unit>({ dictionary.forEachWord { } }, { dictionary.completions("", 3) }, { dictionary.completions("a", 3) }, { dictionary.matching("a".repeat(48) + "c", Folding::fold) })) {
             try {
                 walk()

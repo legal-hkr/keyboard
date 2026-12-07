@@ -2,7 +2,6 @@ package sh.hnet.keyboard.ui.components
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListItemInfo
@@ -172,20 +171,6 @@ fun Modifier.dragHandle(state: ReorderState, key: Any): Modifier = pointerInput(
         } finally {
             state.end()
         }
-    }
-}
-
-/**
- * Reordering by press and hold anywhere on the row, for rows with no room for a handle: the drag starts with the long press, so it takes nothing from the list's scrolling or a row's own swipe.
- */
-fun Modifier.dragAfterLongPress(state: ReorderState, key: Any): Modifier = pointerInput(state, key) {
-    detectDragGesturesAfterLongPress(
-        onDragStart = { state.start(key) },
-        onDragEnd = { state.end() },
-        onDragCancel = { state.end() },
-    ) { change, amount ->
-        change.consume()
-        state.drag(amount.y)
     }
 }
 

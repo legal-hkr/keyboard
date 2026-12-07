@@ -38,6 +38,10 @@ import sh.hnet.keyboard.ui.components.settingsRowColors
 private enum class License(@param:StringRes val label: Int, @param:RawRes val text: Int) {
     APACHE(R.string.label_apache_license, R.raw.apache_license_2_0),
     BSD(R.string.label_bsd_license, R.raw.bsd_3_clause_protobuf),
+
+    /** CC BY's attribution (owner, 7 Dec 2026): each data set's notice – source, rights holder, license, the changes made – before the license's text. */
+    KWJP100(R.string.label_cc_by_4_license, R.raw.attribution_kwjp100),
+    GOOGLE_BOOKS_NGRAM(R.string.label_cc_by_3_license, R.raw.attribution_google_books_ngram),
 }
 
 /**
@@ -49,6 +53,7 @@ private val COMPONENTS = listOf(
     "Kotlin" to License.APACHE,
     "kotlinx.coroutines" to License.APACHE,
     "kotlinx.serialization" to License.APACHE,
+    "atomicfu" to License.APACHE,
     "Guava" to License.APACHE,
     "Okio" to License.APACHE,
     "JSpecify" to License.APACHE,
@@ -60,6 +65,8 @@ private val COMPONENTS = listOf(
 private val DICTIONARIES = listOf(
     "Polski (AOSP LatinIME)" to License.APACHE,
     "English (US) (AOSP LatinIME)" to License.APACHE,
+    "Polski – word pairs (KWJP100, IPI PAN)" to License.KWJP100,
+    "English (US) – word pairs (Google Books Ngram)" to License.GOOGLE_BOOKS_NGRAM,
 )
 
 /**

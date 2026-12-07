@@ -106,6 +106,7 @@ fun rememberRestoreAction(snackbars: SnackbarHostState, messageScope: CoroutineS
     val dataHere = stringResource(R.string.error_data_backup_in_wizard)
     val dataRestored = stringResource(R.string.msg_data_restored)
     val dataNotRestored = stringResource(R.string.msg_learned_unreadable)
+    val dataNotSaved = stringResource(R.string.error_data_not_saved)
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
@@ -200,9 +201,17 @@ fun rememberRestoreAction(snackbars: SnackbarHostState, messageScope: CoroutineS
                     pendingUri = null
                     messageScope.launch {
                         snackbars.currentSnackbarData?.dismiss()
-                        if (!app.backup.restoreData(dataBackup)) {
-                            messageScope.reportFailure(snackbars, dataNotRestored, "Learned words can't be read", show) { errorShown = it }
-                            return@launch
+                        when (app.backup.restoreData(dataBackup)) {
+                            BackupManager.DataRestored.DONE -> Unit
+                            BackupManager.DataRestored.UNREADABLE -> {
+                                messageScope.reportFailure(snackbars, dataNotRestored, "Learned words can't be read", show) { errorShown = it }
+                                return@launch
+                            }
+                            // Merged but not saved (a full disk): said so, not "can't be read" (review)
+                            BackupManager.DataRestored.NOT_SAVED -> {
+                                messageScope.reportFailure(snackbars, dataNotSaved, "Learned words can't be saved", show) { errorShown = it }
+                                return@launch
+                            }
                         }
                         snackbars.showSnackbar(dataRestored, duration = SnackbarDuration.Short)
                     }
@@ -287,7 +296,8 @@ fun BackupScreen(onBack: () -> Unit) {
                 CreateBackupRow(shapes, stringResource(R.string.label_create_data_backup), savingData, lastDataBackup?.let { stringResource(R.string.label_last_backup, backupDate(context, it)) } ?: stringResource(R.string.label_no_backup)) {
                     // Asked first: a file the picker makes for words that can't be read would be left empty (review)
                     messageScope.launch {
-                        if (app.backup.dataReadable()) createData.launch(dataBackupFileName())
+                        // The page may be gone by the answer (review: its picker no longer registered)
+                        if (app.backup.dataReadable()) runCatching { createData.launch(dataBackupFileName()) }
                         else messageScope.reportFailure(snackbars, unreadableWords, "Learned words can't be read", show) { errorShown = it }
                     }
                 }
