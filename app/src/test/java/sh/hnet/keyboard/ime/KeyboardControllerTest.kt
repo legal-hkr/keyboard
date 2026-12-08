@@ -2107,6 +2107,12 @@ class KeyboardControllerTest {
         tap(box("."))
         glideOver("go")
         assertEquals("She. Go", field.text.toString())
+        // Shift tapped off at a sentence's start: the glided word in lower case (review)
+        tap(box("."))
+        tap(box(KeyKind.SPACE))
+        tap(box(KeyKind.SHIFT))
+        glideOver("go")
+        assertEquals("She. Go. go", field.text.toString())
         field.text.clear()
         field.start = 0
         field.end = 0

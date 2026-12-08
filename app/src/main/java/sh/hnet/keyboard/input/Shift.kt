@@ -20,6 +20,10 @@ class Shift {
     /** Letters are capitals now. */
     val upper: Boolean get() = held || mode != ShiftMode.OFF
 
+    /** The user tapped an automatic or chosen Once (or Caps lock) off, until a character is typed or automatic capitals' next verdict: a glide takes no capital then (review). */
+    var declined = false
+        private set
+
     /** Once is automatic capitals' (not the user's, not held): a glide works its capital out from the text it goes into (review). */
     val automaticOnce: Boolean get() = mode == ShiftMode.ONCE && automatic && !held
 
@@ -51,6 +55,7 @@ class Shift {
             else -> ShiftMode.ONCE
         }
         automatic = false
+        declined = mode == ShiftMode.OFF
         // A double tap is two taps, not three: the tap after a lock starts over
         lastTap = if (mode == ShiftMode.LOCKED) Long.MIN_VALUE / 2 else time
     }
@@ -63,6 +68,7 @@ class Shift {
 
     /** A character was typed: Once is used up (also by a symbol or a digit); while Shift is held the release will turn it off. A double tap needs two Shift taps with nothing typed between them (review: Shift, a letter, Shift locked). */
     fun typed() {
+        declined = false
         if (held) typedWhileHeld = true
         lastTap = Long.MIN_VALUE / 2
         if (mode == ShiftMode.ONCE) {
@@ -83,6 +89,7 @@ class Shift {
         if (capital && mode == ShiftMode.OFF) {
             mode = ShiftMode.ONCE
             automatic = true
+            declined = false
         } else if (!capital && mode == ShiftMode.ONCE && automatic) {
             mode = ShiftMode.OFF
             automatic = false
@@ -91,6 +98,7 @@ class Shift {
 
     /** A new field: Off, nothing held. */
     fun reset() {
+        declined = false
         mode = ShiftMode.OFF
         automatic = false
         held = false

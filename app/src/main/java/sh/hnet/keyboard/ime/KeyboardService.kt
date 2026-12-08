@@ -378,7 +378,7 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             if (controller.settings.rememberPerApp) app?.let { appLanguages[it] }?.let(controller::chooseLanguage)
         }
         // The keyboard's glide lexicons built ahead on the suggestions' thread (SPEC §8: the first glide shouldn't wait), only where gliding is on and the field composes words (review)
-        if (controller.settings.glide && Field.of(info.inputType, info.imeOptions).composes) controller.suggesterFor(controller.keyboard)?.let { suggester ->
+        if (controller.settings.glide && Field.of(info.inputType, info.imeOptions).let { it.text && !it.raw && !it.password }) controller.suggesterFor(controller.keyboard)?.let { suggester ->
             suggestThread.execute {
                 // Guarded as the glides are: a failure here would end the suggestions' thread (review)
                 try {

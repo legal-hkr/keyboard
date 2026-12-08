@@ -389,7 +389,7 @@ class KeyboardController(
     private var glideWords: List<String> = emptyList()
 
     /** The glide on now as it began: the keys under it and their unit, the word before and the sentence's words (read once: the app is asked nothing while the finger moves; review). */
-    private class GlideFrame(val keys: GlideKeys, val across: Float, val down: Float, val context: String?, val previous: List<String>, val capitals: ShiftMode)
+    private class GlideFrame(val keys: GlideKeys, val across: Float, val down: Float, val context: String?, val previous: List<String>, var capitals: ShiftMode, var capitalsAt: Long)
 
     private var glideFrame: GlideFrame? = null
 
@@ -409,6 +409,9 @@ class KeyboardController(
     /** When the last live guess was asked (the touches' clock), and whether its answer is still out. */
     private var liveAskedAt = Long.MIN_VALUE / 2
     private var liveOut = false
+
+    /** Counts the guesses asked. */
+    private var guessAsks = 0L
 
     /** Moves at every edit and field change: a glide decoded meanwhile is dropped (review: it went in after a letter typed since, or into another field). */
     private var edits = 0L
@@ -848,6 +851,8 @@ class KeyboardController(
                     shift.mode == ShiftMode.LOCKED -> ShiftMode.LOCKED
                     effect.fromShift -> ShiftMode.ONCE
                     shift.upper && !shift.automaticOnce -> ShiftMode.ONCE
+                    // Tapped off by the user: no automatic capital either (review)
+                    shift.declined -> ShiftMode.OFF
                     else -> null
                 }
                 // The strip's question goes as with a letter (review: it hid the guess and the alternatives)
@@ -1363,14 +1368,16 @@ class KeyboardController(
         val frame = glideFrame ?: return
         val glide = pendingGlide(glidePath) ?: return
         val serial = glideSerial
+        val ask = ++guessAsks
         liveAskedAt = now
         liveOut = true
         scheduleGuess({ suggester.glide(glide.points, frame.context, options, frame.previous, limit = 1, keys = frame.keys, freeStart = glide.fromShift).firstOrNull() }) { word ->
             if (serial != glideSerial) return@scheduleGuess
-            liveOut = false
+            // Only the last guess asked ends the wait (review: a skipped earlier one let guesses pile up)
+            if (ask == guessAsks) liveOut = false
             if (clock() - now > GUESS_STALE_MS) return@scheduleGuess
             // Cased as the word will go in (review: another glide's word in since may take the capital)
-            word?.let { glideGuess = cased(it, glide.capitals ?: frame.capitals) }
+            word?.let { glideGuess = cased(it, capitalsOf(glide) { frame.autoCapitals() }) }
         }
     }
 
@@ -1380,14 +1387,23 @@ class KeyboardController(
         // The rows 1.4 keys apart whatever the screen (review: landscape's low rows)
         val (across, down) = GlideKeys.units(boxes) ?: return null
         // The word before: the field's, as the typing's suggestions read it (the word being typed is finished first); none where the app gives no text (review: "null")
-        return GlideFrame(GlideKeys.of(boxes, across, down), across, down, textBefore(composing)?.let { lastWordOf(it + composing + " ") }, previousWords(" "), glideAutoCapitals())
+        return GlideFrame(GlideKeys.of(boxes, across, down), across, down, textBefore(composing)?.let { lastWordOf(it + composing + " ") }, previousWords(" "), glideAutoCapitals(), glidesPut)
     }
 
     /** A glide's capitals: the user's as it began, else automatic capitals' for the text as it is now; a Shift tapped before an earlier glide's word went in (since this one began) was used up by it (review: "Hello World"). */
-    private fun capitalsOf(pending: PendingGlide): ShiftMode {
-        val capitals = pending.capitals ?: return glideAutoCapitals()
+    private fun capitalsOf(pending: PendingGlide, auto: () -> ShiftMode = ::glideAutoCapitals): ShiftMode {
+        val capitals = pending.capitals ?: return auto()
         if (capitals != ShiftMode.ONCE || pending.fromShift || pending.put == glidesPut) return capitals
-        return if (shift.upper && !shift.automaticOnce) ShiftMode.ONCE else glideAutoCapitals()
+        return if (shift.upper && !shift.automaticOnce) ShiftMode.ONCE else auto()
+    }
+
+    /** The frame's automatic capitals, worked out again only where a glided word went in since (the guess asks the app nothing else while the finger moves). */
+    private fun GlideFrame.autoCapitals(): ShiftMode {
+        if (capitalsAt != glidesPut) {
+            capitals = glideAutoCapitals()
+            capitalsAt = glidesPut
+        }
+        return capitals
     }
 
     /**
@@ -2206,7 +2222,8 @@ class KeyboardController(
         }
         lastSpace = null
         undo = null
-        autoSpace = false
+        // Copy and Select keep a glide's space after it (review)
+        if (command !in KEEP_GLIDE_COMMANDS) autoSpace = false
         finishWord()
         val meta = if (selectMode) KeyEvent.META_SHIFT_ON else 0
         when (command) {

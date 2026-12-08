@@ -319,10 +319,12 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     private var pairCache: Pair<String, List<Map<Int, Int>>>? = null
 
     /** Each source's words as glides over the keyboard's layout (SPEC §8), built at the first glide (some 50 ms a dictionary); none without [glideKeys]. */
-    private val glideLexicons: List<GlideLexicon> by lazy {
-        val keys = glideKeys ?: return@lazy emptyList()
-        sources.map { source -> lexiconOf(source.dictionary, keys) }
-    }
+    /** Not held here: the shared cache keeps them (a lexicon that ran out of memory is tried again at the next glide; review). */
+    private val glideLexicons: List<GlideLexicon>
+        get() {
+            val keys = glideKeys ?: return emptyList()
+            return sources.map { source -> lexiconOf(source.dictionary, keys) }
+        }
 
     /** The glide's lexicons built ahead (off the main thread), so the first glide doesn't wait for them. */
     fun prepareGlide() {
@@ -409,13 +411,18 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     }
 
     private companion object {
-        /** Each dictionary's lexicon for a placement of the letters, shared by the suggesters (review: Polski+English and English+Polski built both twice, some 80 MB); held as long as its dictionary is. */
-        private val lexicons = java.util.WeakHashMap<BinaryDictionary, MutableMap<Pair<Map<Int, GlidePoint>, Map<Int, Int>>, GlideLexicon>>()
+        /** Each dictionary's lexicon for a placement of the letters, shared by the suggesters (review: Polski+English and English+Polski built both twice, some 80 MB); the [MAX_LEXICONS] used last only (review: every layout's stayed for the process). */
+        private val lexicons = object : LinkedHashMap<Triple<BinaryDictionary, Map<Int, GlidePoint>, Map<Int, Int>>, GlideLexicon>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Triple<BinaryDictionary, Map<Int, GlidePoint>, Map<Int, Int>>, GlideLexicon>?): Boolean = size > MAX_LEXICONS
+        }
+
+        /** A keyboard and its partner, in two placements (a switch between them). */
+        private const val MAX_LEXICONS = 4
 
         /** [dictionary]'s words as glides over [keys]: not what isn't a word ("alot"), nor what may offend (a glide puts its word in without asking); none where it can't be read or doesn't fit in memory (review). */
         fun lexiconOf(dictionary: BinaryDictionary, keys: GlideKeys): GlideLexicon {
-            val key = keys.centers to keys.held
-            synchronized(lexicons) { lexicons[dictionary]?.get(key)?.let { return it } }
+            val key = Triple(dictionary, keys.centers, keys.held)
+            synchronized(lexicons) { lexicons[key]?.let { return it } }
             val lexicon = try {
                 val words = ArrayList<Pair<String, Int>>()
                 dictionary.forEachWord { if (!it.notAWord && !it.possiblyOffensive) words += it.word to it.frequency }
@@ -426,7 +433,7 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
                 // Not kept: tried again when memory may be free (review)
                 return GlideLexicon(keys, emptySequence())
             }
-            synchronized(lexicons) { lexicons.getOrPut(dictionary) { HashMap() }[key] = lexicon }
+            synchronized(lexicons) { lexicons[key] = lexicon }
             return lexicon
         }
 
