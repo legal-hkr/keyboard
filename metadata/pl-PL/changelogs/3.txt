@@ -1,0 +1,8 @@
+v0.3.0
+
+Nowości:
+- Pisanie gestami: przeciągnięcie palcem od litery do litery wpisuje słowo razem ze spacją; domyślnie włączone
+- Za palcem podąża ślad, a pasek pokazuje słowo już w trakcie gestu
+- Po geście na pasku dwa inne słowa do zamiany jednym dotknięciem; klawisz usuwania usuwa całe słowo
+- Gest zaczęty na klawiszu Shift zmienia na wielką pierwszą literę, do której dotrze palec
+- Pisanie gestami i ślad do wyłączenia w Ustawieniach › Pisanie

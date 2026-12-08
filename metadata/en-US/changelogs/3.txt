@@ -1,0 +1,8 @@
+v0.3.0
+
+New:
+- Glide typing: slide a finger from letter to letter and lift to enter the word with a space; on by default
+- A trail follows the finger, and the strip shows the word while you glide
+- After a glide, two alternatives in the strip to swap in with a tap; Delete removes the whole word
+- A glide that starts on Shift capitalizes the first letter you slide to
+- Glide typing and its trail can be turned off in Settings › Typing

@@ -1,8 +1,8 @@
 # <img src="metadata/en-US/icon.png" width="42"/> Keyboard
 
-A private on-screen keyboard for Android: Polish, English (US) and German layouts, suggestions and autocorrect from dictionaries on the phone, missing Polish letters added, context-aware suggestions, next-word suggestions from day one, learned words, dictionaries from files, emoji with search, clipboard history, voice input through a voice keyboard, a space bar trackpad, an editing panel, one-handed mode, password manager suggestions in the strip, backup, and no Internet access.
+A private on-screen keyboard for Android: Polish, English (US) and German layouts, suggestions and autocorrect from dictionaries on the phone, missing Polish letters added, context-aware suggestions, next-word suggestions from day one, glide typing, learned words, dictionaries from files, emoji with search, clipboard history, voice input through a voice keyboard, a space bar trackpad, an editing panel, one-handed mode, password manager suggestions in the strip, backup, and no Internet access.
 
-**Current version**: v0.2.0
+**Current version**: v0.3.0
 
 Source code and releases: [git.hnet.sh/hkr/keyboard](https://git.hnet.sh/hkr/keyboard)
 
@@ -33,6 +33,14 @@ The keyboard keeps everything on the phone. Its dictionaries are bundled with th
 - **Learning**: A word you type twice is learned, or right away when you undo its correction; the word pairs you type become next-word suggestions
 - **Learned words**: Search, add, edit and remove them, or forget them all
 
+### Glide typing
+
+- **Gliding**: Slide a finger from letter to letter and lift to enter the word with a space; works with the dictionaries and your learned words, and takes the previous word into account
+- **While you glide**: A trail follows your finger, and the strip shows the word the keyboard recognizes
+- **After a glide**: Two alternatives in the strip, swapped in with a tap; tapping the word keeps it; Delete removes the whole word
+- **Capitals**: At the start of a sentence, or from Shift: a glide that starts on Shift capitalizes the first letter you slide to
+- **Everywhere you type**: Also in address bars and search fields that ask for no suggestions; never in password fields
+
 ### Emoji and the clipboard
 
 - **Emoji**: A panel with categories and recent emoji, scrolling sideways; one skin tone for all, chosen by holding an emoji; search in the languages of your list (“heart”, “serce”)
@@ -53,7 +61,7 @@ The keyboard keeps everything on the phone. Its dictionaries are bundled with th
 
 ### Settings
 
-- **Typing**: Autocorrect, automatic capitals, double space, suggestions, next-word suggestions, learning new words, key preview, number row, long-press characters and the long-press delay
+- **Typing**: Autocorrect, automatic capitals, double space, suggestions, next-word suggestions, learning new words, glide typing and its trail, key preview, number row, long-press characters and the long-press delay
 - **Appearance**: Height, one-handed side and the split keyboard, with a live preview
 - **Vibration and sound**: Off, system, light or strong vibration, and the key sound
 - **Clipboard**: Turning the history on or off, how long items are kept, and clearing it

@@ -13,6 +13,13 @@ Suggestions and corrections:
 - Next-word suggestions from day one, with your own word pairs first; words you type twice are learned
 - Learned words to search, add, edit and remove
 
+Glide typing:
+- Slide a finger from letter to letter and lift to enter the word with a space
+- A trail follows the finger, and the strip shows the word while you glide
+- After a glide, two alternatives to swap in with a tap; Delete removes the whole word
+- A glide from Shift starts the word with a capital
+- Works in address bars and search fields too, never in password fields
+
 Emoji and the clipboard:
 - An emoji panel with categories, recent emoji, one skin tone for all and search in your languages (“heart”, “serce”)
 - Emoji on a key in place of the comma and in Android’s language switch, both optional

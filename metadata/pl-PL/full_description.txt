@@ -13,6 +13,13 @@ Podpowiedzi i poprawki:
 - Podpowiedzi następnego słowa od pierwszego dnia, najpierw z własnych par słów; słowa wpisane dwa razy są zapamiętywane
 - Wyszukiwanie, dodawanie, edycja i usuwanie nauczonych słów
 
+Pisanie gestami:
+- Przeciąganie palcem od litery do litery: po podniesieniu palca słowo jest wpisywane razem ze spacją
+- Za palcem podąża ślad, a pasek pokazuje słowo już w trakcie gestu
+- Po geście dwa inne słowa do zamiany jednym dotknięciem; klawisz usuwania usuwa całe słowo
+- Gest zaczęty na klawiszu Shift zaczyna słowo wielką literą
+- Działa też w paskach adresu i polach wyszukiwania, nigdy w polach haseł
+
 Emoji i schowek:
 - Panel emoji z kategoriami, ostatnio użytymi, jednym odcieniem skóry dla wszystkich i wyszukiwaniem w wybranych językach („serce”, „heart”)
 - Klawisz emoji zamiast przecinka i emoji w przełączniku języków Androida, oba do wyłączenia
