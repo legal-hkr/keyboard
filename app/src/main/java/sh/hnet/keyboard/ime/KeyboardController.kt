@@ -365,7 +365,7 @@ class KeyboardController(
     /** A glide is being decoded. */
     private var decoding = false
 
-    /** The word the last glide put in (and the space before it), while it's right before the cursor: Delete takes it whole (SPEC §8.4). */
+    /** The text the last glide put in (its word and the spaces put around it), while it's right before the cursor: Delete takes the word and leaves the space before it (owner, 8 Dec 2026; in an e-mail field or a word's middle the spaces go too), an alternative swaps it (SPEC §8.4). */
     private var glided: String? = null
         set(value) {
             field = value
@@ -1588,15 +1588,20 @@ class KeyboardController(
             return
         }
         edited()
-        // Right after a glide: its word goes whole, with the space put before it (SPEC §8.4)
+        // Right after a glide: its word goes whole; the space put before it stays, so the next word, glided or typed, stands apart (owner, 8 Dec 2026, after v0.3.0: a typed word joined the one before; SPEC §8.4 took the space too). In a word's middle both its spaces go with it (they were the word's only)
         glided?.let { word ->
             glided = null
             if (composing.isEmpty() && !hasSelection && target.before(word.length)?.toString() == word) {
                 unpairGlided()
-                target.deleteBefore(word.length)
-                advance(-word.length)
+                val inWord = word.length > 1 && word.endsWith(" ")
+                // In an e-mail field the space only parted two glided words: it goes too (review: "john @gmail.com"); an address field keeps it (owner, 8 Dec 2026: Chrome's fields, the address bar too, are address fields and search)
+                val kept = !inWord && word.startsWith(" ") && !field.email
+                val gone = if (kept) word.length - 1 else word.length
+                target.deleteBefore(gone)
+                advance(-gone)
                 lastSpace = null
-                autoSpace = false
+                // The space kept is the keyboard's, as a picked word's: punctuation goes before it, a space tapped is it (review: "she so ,", two spaces)
+                autoSpace = kept
                 removing = null
                 updateCapitals()
                 updatePredictions()

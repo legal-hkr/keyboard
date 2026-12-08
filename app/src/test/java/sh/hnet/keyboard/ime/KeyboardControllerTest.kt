@@ -1881,7 +1881,7 @@ class KeyboardControllerTest {
     }
 
     @Test
-    fun `a glide puts its word in, a space before it after a letter, Delete takes it whole (SPEC 8-4)`() {
+    fun `a glide puts its word in, a space before it after a letter, Delete takes the word and leaves the space (SPEC 8-4, owner)`() {
         val dictionary = sh.hnet.keyboard.dictionary.BinaryDictionary.read(java.nio.ByteBuffer.wrap(java.io.File("src/test/resources/pairs_en.dict").readBytes()))
         val source = sh.hnet.keyboard.suggest.Source("en", dictionary, sh.hnet.keyboard.suggest.Proximity.of(Fixtures.layout("qwerty_us")))
         val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(source), java.util.Locale.US, words, pairs, sh.hnet.keyboard.glide.GlideKeys.of(Fixtures.layout("qwerty_us")))
@@ -1899,6 +1899,9 @@ class KeyboardControllerTest {
         type("so")
         glideOver("lets")
         assertEquals("she so let's", field.text.toString())
+        // The word goes, the space put before it stays (owner, 8 Dec 2026, after v0.3.0); a second Delete takes it
+        tap(box(KeyKind.DELETE))
+        assertEquals("she so ", field.text.toString())
         tap(box(KeyKind.DELETE))
         assertEquals("she so", field.text.toString())
         // A word decoded after a letter typed meanwhile is dropped (review: it went in after the letter)
@@ -2199,5 +2202,56 @@ class KeyboardControllerTest {
         start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         glideOver("go")
         assertEquals("o", field.text.toString())
+    }
+
+    @Test
+    fun `Delete after a glide leaves the space before the word, a word typed next stands apart (owner, 8 Dec 2026)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("she")
+        glideOver("go")
+        assertEquals("she go", field.text.toString())
+        tap(box(KeyKind.DELETE))
+        assertEquals("she ", field.text.toString())
+        type("xyz")
+        assertEquals("she xyz", field.text.toString())
+        // A glide there gets no second space
+        tap(box(KeyKind.DELETE))
+        tap(box(KeyKind.DELETE))
+        tap(box(KeyKind.DELETE))
+        glideOver("go")
+        assertEquals("she go", field.text.toString())
+        // Punctuation goes before the space kept, as after a picked word (review)
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("she")
+        glideOver("go")
+        tap(box(KeyKind.DELETE))
+        tap(box("."))
+        assertEquals("she. ", field.text.toString())
+        // In an address the space goes with the word (review: "john @gmail.com")
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        glideOver("she")
+        glideOver("go")
+        assertEquals("she go", field.text.toString())
+        tap(box(KeyKind.DELETE))
+        assertEquals("she", field.text.toString())
+        // An address field (Chrome's fields, its address bar too) keeps it, a word typed next stands apart (owner, 8 Dec 2026)
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        glideOver("she")
+        glideOver("go")
+        tap(box(KeyKind.DELETE))
+        type("xyz")
+        assertEquals("she xyz", field.text.toString())
     }
 }
