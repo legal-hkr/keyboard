@@ -1,0 +1,8 @@
+v0.3.2
+
+Fixes:
+- After a glided word and a period, comma or other mark, the next typed word gets its space, and a capital after a sentence’s end
+- Dashes, & and opening brackets no longer stick to a glided word; quotes open and close in pairs
+- An emoji right after a glided word gets a space before it
+- A typed word followed by a glide is corrected as at a space, and Delete can undo the correction
+- Tapping the glided word in the bar adds its space and shows next-word suggestions

@@ -1,0 +1,8 @@
+v0.3.2
+
+Poprawki:
+- Po słowie z gestu i kropce, przecinku czy innym znaku kolejne słowo z klawiszy dostaje spację, a na początku zdania wielką literę
+- Myślniki, & i nawias otwierający nie przylegają do słowa z gestu; cudzysłowy otwierają się i zamykają parami
+- Emoji tuż po słowie z gestu dostaje spację przed sobą
+- Słowo z klawiszy przed gestem jest poprawiane jak przy spacji; klawisz usuwania cofa poprawkę
+- Dotknięcie słowa z gestu na pasku dodaje spację i pokazuje podpowiedzi
