@@ -2158,11 +2158,12 @@ class KeyboardControllerTest {
         assertEquals("go (", field.text.toString())
         glideOver("go")
         assertEquals("go (go", field.text.toString())
-        // A tap on the glided word: kept, the offer gone, Delete takes a character
+        // A tap on the glided word: kept with its space after it (review: the predictions need it), the offer gone, Delete takes a character
         controller.pick(controller.glideStrip!!.middle!!)
         assertEquals(null, controller.glideStrip)
+        assertEquals("go (go ", field.text.toString())
         tap(box(KeyKind.DELETE))
-        assertEquals("go (g", field.text.toString())
+        assertEquals("go (go", field.text.toString())
     }
 
     @Test
@@ -2253,5 +2254,159 @@ class KeyboardControllerTest {
         tap(box(KeyKind.DELETE))
         type("xyz")
         assertEquals("she xyz", field.text.toString())
+    }
+
+    @Test
+    fun `punctuation after a glided word owes the next word its space and the sentence's capital (owner, 8 Dec 2026)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        glideOver("she")
+        tap(box("."))
+        assertEquals(ShiftMode.ONCE, controller.shiftMode)
+        type("go")
+        assertEquals("She. Go", field.text.toString())
+        // A comma: the space, no capital
+        glideOver("so")
+        popupComma()
+        type("go")
+        assertEquals("She. Go so, go", field.text.toString())
+        // A space tapped is the space: no second one
+        glideOver("so")
+        popupComma()
+        tap(box(KeyKind.SPACE))
+        type("go")
+        assertEquals("She. Go so, go so, go", field.text.toString())
+        // Delete ends it
+        glideOver("so")
+        tap(box("."))
+        tap(box(KeyKind.DELETE))
+        type("x")
+        assertEquals("She. Go so, go so, go sox", field.text.toString())
+    }
+
+    /** [text] typed from the symbols' pages (each character from the page that has it), back to the letters. */
+    private fun symbol(text: String) {
+        for (c in text) {
+            tap(box(KeyKind.SYMBOLS))
+            val first = controller.geometry!!.keys.firstOrNull { it.key.text == c.toString() }
+            if (first != null) tap(first) else {
+                tap(box(KeyKind.SYMBOLS_MORE))
+                tap(controller.geometry!!.keys.first { it.key.text == c.toString() })
+            }
+            if (controller.panel != sh.hnet.keyboard.layout.PanelKind.LETTERS) tap(box(KeyKind.LETTERS))
+        }
+    }
+
+    @Test
+    fun `after a glided word - its marks, quotes, emoji, a typed word before it, addresses (review, 8 Dec 2026)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+        // A dash and & stand apart, the next word too; an apostrophe joins
+        glideOver("she")
+        symbol("–")
+        type("go")
+        symbol("'")
+        type("s")
+        assertEquals("she – go's", field.text.toString())
+        // A straight quote opens after an even number, closes after an odd one, the next word's space owed
+        type(" ")
+        symbol("\"")
+        glideOver("go")
+        symbol("\"")
+        type("so")
+        assertEquals("she – go's \"go\" so", field.text.toString())
+        // An emoji after a glided word gets its space
+        glideOver("go")
+        controller.typeEmoji("😀")
+        assertEquals("she – go's \"go\" so go 😀", field.text.toString())
+        // A typed word ended by a glide is corrected as at a space, the word before it too where the pair settles it
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT)
+        type("so lets")
+        glideOver("go")
+        assertEquals("so let's go", field.text.toString())
+        // An e-mail field: digits join a glided word
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        glideOver("she")
+        symbol("85@")
+        assertEquals("she85@", field.text.toString())
+    }
+
+    @Test
+    fun `a glide's corrections undone by Delete, its pair counted once, no doubled spaces (review, 8 Dec 2026)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        controller.userWords = words
+        controller.userPairs = pairs
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+        type("so lets")
+        glideOver("go")
+        assertEquals("so let's go", field.text.toString())
+        assertEquals(1, pairs.count("let's", "go", listOf(controller.keyboard.tag)))
+        // Delete takes the glided word, Delete again the correction back
+        tap(box(KeyKind.DELETE))
+        assertEquals("so let's ", field.text.toString())
+        tap(box(KeyKind.DELETE))
+        assertEquals("so lets ", field.text.toString())
+        assertEquals(0, pairs.count("let's", "go", listOf(controller.keyboard.tag)))
+        // An in-word glide, a period, a letter: one space; a tap on its pill: no second one
+        field.text.clear()
+        field.text.append("hello")
+        field.start = 2
+        field.end = 2
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("go")
+        controller.pick(controller.glideStrip!!.middle!!)
+        assertEquals("he go llo", field.text.toString())
+        field.text.clear()
+        field.text.append("hello")
+        field.start = 2
+        field.end = 2
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("go")
+        tap(box("."))
+        type("x")
+        assertEquals("he go. xllo", field.text.toString())
+    }
+
+    @Test
+    fun `a glide's retroactive correction after the user's own space - undone by Delete, a learned pair kept (review, 8 Dec 2026)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        controller.userWords = words
+        controller.userPairs = pairs
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+        pairs.record("lets", "go", controller.keyboard.tag, 1)
+        type("she lets ")
+        glideOver("go")
+        assertEquals("she let's go", field.text.toString())
+        // The learned pair the glide never counted stays
+        assertEquals(1, pairs.count("lets", "go", listOf(controller.keyboard.tag)))
+        tap(box(KeyKind.DELETE))
+        assertEquals("she let's ", field.text.toString())
+        assertEquals(Undo("lets", "let's", " "), controller.undo)
+        tap(box(KeyKind.DELETE))
+        assertEquals("she lets ", field.text.toString())
+        // A tap on the pill before the text's own space: nothing put in, the next space a space
+        field.text.clear()
+        field.text.append("hello world")
+        field.start = 5
+        field.end = 5
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("go")
+        controller.pick(controller.glideStrip!!.middle!!)
+        assertEquals("hello go world", field.text.toString())
+        tap(box(KeyKind.SPACE))
+        assertEquals("hello go  world", field.text.toString())
     }
 }

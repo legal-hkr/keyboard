@@ -369,12 +369,24 @@ class KeyboardController(
     private var glided: String? = null
         set(value) {
             field = value
-            // The alternatives go with the chance to swap the word
-            if (value == null) glideOffer = null
+            // The alternatives go with the chance to swap the word, and the correction's undo with it
+            if (value == null) {
+                glideOffer = null
+                glideUndo = null
+            }
         }
 
     /** After a glide, while its word can be swapped: [alternative, the word put in, alternative] (SPEC §8.4). */
     private var glideOffer: Suggestions? by mutableStateOf(null)
+
+    /** A correction a glide made of the word before it (the word typed and ended by it, or the one before settled by the pair): offered back once Delete has taken the glided word (review: it couldn't be undone). */
+    private var glideUndo: Undo? = null
+
+    /** The time the pair a retroactive correction just counted had before it (taken back with the glided word; review). */
+    private var retroPairUsed: Long? = null
+
+    /** The owed space follows a sentence's end (for automatic capitals where the app gives no text; review). */
+    private var owedAfterSentence = false
 
     /** The pair the glided word made with the word before it and the pair's time before it, taken back where the word is swapped or deleted (4c-2). */
     private var glidePair: Triple<String, String, Long?>? = null
@@ -383,7 +395,13 @@ class KeyboardController(
     private fun edited() {
         edits++
         if (!machine.gliding) glideGuess = null
+        pendingSpace = false
     }
+
+    /**
+     * Punctuation typed right after a glided word stuck to it ("działa."): the space after it is owed (owner, 8 Dec 2026, after v0.3.1: "działa.a", no capital). The next letter, digit or opening mark tapped gets it first, Shift shows the capital as if it were there; a glide gets its own space anyway; any other edit (a space, Delete, a cursor move) ends it. Not in addresses.
+     */
+    private var pendingSpace = false
 
     /** The glide's words as the decoder ranked them, cased: the offer's order whichever is in (review). */
     private var glideWords: List<String> = emptyList()
@@ -906,6 +924,8 @@ class KeyboardController(
 
     private fun typeText(typed: String, word: Boolean = true) {
         val afterGlide = glided != null
+        val owed = pendingSpace
+        val owedSentence = owedAfterSentence
         glided = null
         edited()
         // A letter typed: the fresh copy isn't offered again (owner, 7 Dec 2026)
@@ -918,7 +938,14 @@ class KeyboardController(
         autoSpace = false
         // A letter or a digit tapped right after a glide is a word of its own (owner, 8 Dec 2026: "i" joined the glided word), an en or em dash stands apart (owner, 8 Dec 2026); other punctuation stays on it
         // Where the app gives no text, the glided word is known to be there (review)
-        if (afterGlide && word && (typed.first().isLetterOrDigit() || (!field.url && !field.email && opensAfterGlide(typed))) && (target.before(1)?.lastOrNull()?.isLetterOrDigit() ?: true)) write(" ")
+        // After punctuation that stuck to a glided word: the space owed (owner, 8 Dec 2026)
+        val address = field.url || field.email
+        // A straight quote opens where the paragraph has an even number of them before it (review: "He said" hello"")
+        val opens = !address && (opensAfterGlide(typed) || (typed == "\"" && quoteOpens()))
+        // A word's letter, a digit (not in an address: "john1985@"; review), an opening mark, an emoji (owner, 8 Dec 2026)
+        val startsWord = if (word) typed.first().isLetter() || (typed.first().isDigit() && !address) || opens else !address
+        var swapped = false
+        if (startsWord && (owed || (afterGlide && (target.before(1)?.lastOrNull()?.isLetterOrDigit() ?: true)))) write(" ")
         if (word && composes(typed)) {
             composing += typed
             target.compose(composing)
@@ -929,7 +956,13 @@ class KeyboardController(
             var corrected: Pair<String, String>? = null
             target.batch {
                 if (composing.isNotEmpty()) corrected = endWord(autocorrect = true)
-                if (picked && typed in SWAPPED_PUNCTUATION && target.before(1)?.toString() == " ") {
+                if (picked && field.url && word && !typed.first().isLetterOrDigit() && target.before(1)?.toString() == " ") {
+                    // In an address the keyboard's space gives way to what's typed against it (review: "she. go", "she /go")
+                    target.deleteBefore(1)
+                    advance(-1)
+                    write(typed)
+                } else if (picked && (typed in SWAPPED_PUNCTUATION || typed == "\"") && !opens && target.before(1)?.toString() == " ") {
+                    swapped = true
                     // After a picked suggestion's space: "word, " rather than "word ," (SPEC §6.2)
                     target.deleteBefore(1)
                     target.commit("$typed ")
@@ -942,6 +975,12 @@ class KeyboardController(
             if (word) corrected?.let { (original, correction) -> undo = Undo(original, correction, typed) }
         }
         lastSpace = null
+        // Punctuation sticking to a glided word (or after punctuation that did): the space is owed until the next word
+        // Owed after a glided word's closing punctuation, a dash or & (which stand apart; review), a closing quote; not after an opening mark nor an apostrophe ("It's")
+        // Not where the space is already there (a picked word's or an in-word glide's, the mark put before it; review: two spaces)
+        pendingSpace = (afterGlide || owed) && word && !address && !swapped && (typed in STANDS_APART || (typed in OWING_PUNCTUATION && !opens))
+        // A closing mark after a sentence's end keeps it ("she.)" or "she.\""; review)
+        owedAfterSentence = pendingSpace && (typed in SENTENCE_MARKS || (owed && owedSentence && typed in CLOSING_MARKS))
         if (panel == PanelKind.SYMBOLS || panel == PanelKind.SYMBOLS_MORE) lettersAfterSpace = !typed.all { it.isDigit() }
         shift.typed()
         updateCapitals()
@@ -1414,7 +1453,11 @@ class KeyboardController(
         val typed = textBefore(composing)?.plus(composing)
         // Text the app doesn't give: after a glided word no capital, else the field's start as Shift has it
         val before = when {
-            typed == null -> if (glided != null) "a " else null
+            typed == null -> when {
+                pendingSpace && owedAfterSentence -> "a. "
+                glided != null || pendingSpace -> "a "
+                else -> null
+            }
             spaceBeforeGlide(typed.takeLast(2)) -> "$typed "
             else -> typed
         }
@@ -1476,21 +1519,35 @@ class KeyboardController(
         val offered = words.map { cased(it, capitals) }.distinct()
         val cased = offered.first()
         var text = cased
+        val owed = pendingSpace
+        val typedWord = composing.isNotEmpty()
+        var corrected: Pair<String, String>? = null
+        var retro: Pair<String, String>? = null
         target.batch {
-            // The word being typed ended as typed: learned and paired as at a space (review)
-            if (composing.isNotEmpty()) endWordOnly(autocorrect = false)
-            // A space before it where spaceBeforeGlide says; where the app gives no text, after an earlier glided word (review)
+            // The word being typed ended as at a space: corrected where the keyboard is confident (owner, 8 Dec 2026: "lets" before a glided "go"), learned and paired
+            if (typedWord) corrected = endWord(autocorrect = true)
+            // A space before it where spaceBeforeGlide says; where the app gives no text, after a word just ended or a space owed (review)
             val before = target.before(2)?.toString()
-            if (if (before == null) glided != null else spaceBeforeGlide(before)) text = " $text"
+            if (if (before == null) glided != null || owed || typedWord else spaceBeforeGlide(before)) text = " $text"
             // In the middle of a word, a space after it too: the glided word stands apart (owner, 8 Dec 2026: "he wordllo")
             if (!field.url && !field.email && target.after(1)?.firstOrNull()?.isLetterOrDigit() == true) text = "$text "
             write(text)
+            // The word before it changed where the two together settle it ("ok lets" and a glided "go": "ok let's go"; owner, 8 Dec 2026); its pair with the glided word counted there (review: not twice)
+            retroPairUsed = null
+            retroCorrection(textBefore(cased), cased, cased, finalCounted = false)?.let { (was, now) ->
+                retro = was.removeSuffix(cased).trimEnd() to now.removeSuffix(cased).trimEnd()
+            }
         }
+        undo = null
+        lastKept = null
         glided = text
+        // Offered back once Delete has taken the glided word (its space stays): Delete again puts the typed form back
+        glideUndo = (retro ?: corrected)?.let { (original, correction) -> Undo(original, correction, " ") }
         glidesPut++
+        pendingSpace = false
         // A space after it (in a word's middle): punctuation typed next goes before it, as after a picked word (review: "he go .llo")
         autoSpace = text.length > 1 && text.endsWith(" ")
-        learnGlided(cased, text.trimStart(' '))
+        learnGlided(cased, text.trimStart(' '), paired = retro != null)
         glideWords = offered
         glideOffer = offer(cased, offered)
         shift.typed()
@@ -1500,7 +1557,7 @@ class KeyboardController(
     /**
      * A glided [word] just put in, learned from as a typed one (4c-2): the word before it counts as kept, a learned word as used, the pair with the word before it counted (where learning is on; a glide only puts in words the dictionaries or the learned words have, so nothing new is learned).
      */
-    private fun learnGlided(word: String, typed: String = word) {
+    private fun learnGlided(word: String, typed: String = word, paired: Boolean = false) {
         // [typed]: the word as put in after the text before it (a space after it in the middle of a word)
         confirmUse(typed)
         glidePair = null
@@ -1509,8 +1566,9 @@ class KeyboardController(
         if (userWords?.isLearned(word, keyboard.tag) == true) pendingUse = word to keyboard.tag
         val pairs = userPairs ?: return
         val first = lastWordOf(textBefore(typed)) ?: return
-        val before = pairs.lastUsed(first, word, keyboard.tag)
-        pairs.record(first, word, keyboard.tag, clock())
+        // A correction of the word before already counted this pair ([paired]): only kept to be taken back
+        val before = if (paired) retroPairUsed else pairs.lastUsed(first, word, keyboard.tag)
+        if (!paired) pairs.record(first, word, keyboard.tag, clock())
         glidePair = Triple(first, word, before)
         // Taken up again and ended (a fix by hand): it replaces this count, as a typed word's does (review)
         val start = if (selectionStart >= 0) selectionStart - typed.length else -1
@@ -1524,6 +1582,13 @@ class KeyboardController(
         if (pendingUse?.first == second) pendingUse = null
         userPairs?.unrecord(first, second, keyboard.tag, before)
         if (lastPair?.first == Triple(first, second, keyboard.tag)) lastPair = null
+    }
+
+    /** A straight quote typed now opens one: the paragraph before the cursor has an even number of them. */
+    private fun quoteOpens(): Boolean {
+        // The paragraph as far back as it's read (review: a quote opened 64 characters back was taken for a new one); unknown text: a closing one (no space put in)
+        val before = target.before(QUOTE_CONTEXT)?.toString() ?: return false
+        return before.substringAfterLast('\n').count { it == '"' } % 2 == 0
     }
 
     /** [typed] right after a glided word opens something and stands apart: a dash, an opening bracket or quote; « opens in Polish and French but closes in German, » the other way (review: German »Hallo« got "Hallo «"). */
@@ -1590,18 +1655,24 @@ class KeyboardController(
         edited()
         // Right after a glide: its word goes whole; the space put before it stays, so the next word, glided or typed, stands apart (owner, 8 Dec 2026, after v0.3.0: a typed word joined the one before; SPEC §8.4 took the space too). In a word's middle both its spaces go with it (they were the word's only)
         glided?.let { word ->
+            val pendingUndo = glideUndo
             glided = null
-            if (composing.isEmpty() && !hasSelection && target.before(word.length)?.toString() == word) {
+            // Where the app gives no text, the glided word is known to be there (review: Delete took one letter)
+            val shown = target.before(word.length)?.toString()
+            if (composing.isEmpty() && !hasSelection && (shown == null || shown == word)) {
                 unpairGlided()
                 val inWord = word.length > 1 && word.endsWith(" ")
                 // In an e-mail field the space only parted two glided words: it goes too (review: "john @gmail.com"); an address field keeps it (owner, 8 Dec 2026: Chrome's fields, the address bar too, are address fields and search)
                 val kept = !inWord && word.startsWith(" ") && !field.email
                 val gone = if (kept) word.length - 1 else word.length
-                target.deleteBefore(gone)
+                // Where the app gives no text, Delete as keys (review: such an app may ignore a deletion of text)
+                if (shown == null) repeat(gone) { target.key(KeyEvent.KEYCODE_DEL) } else target.deleteBefore(gone)
                 advance(-gone)
                 lastSpace = null
                 // The space kept is the keyboard's, as a picked word's: punctuation goes before it, a space tapped is it (review: "she so ,", two spaces)
                 autoSpace = kept
+                // A correction the glide made, offered back: Delete again undoes it (where the text still ends with it and a space: `revert` checks; review: the user's own space too)
+                undo = pendingUndo
                 removing = null
                 updateCapitals()
                 updatePredictions()
@@ -1705,7 +1776,18 @@ class KeyboardController(
         if (slot.kind == Suggestion.Kind.GLIDE) {
             // Not the guess of a glide still on or waiting (review: it took the earlier word's offer)
             if (machine.gliding || glideGuess != null || decoding || glideQueue.isNotEmpty() || glideOffer == null) return
+            val put = glided
             glided = null
+            // Kept as a picked word is: its space after it (punctuation goes before it, a space tapped is it), the predictions for it (review: they need the space; the next letter joined); none where one is there already (an in-word glide's, or the text's own)
+            if (!field.email) {
+                val spaced = put?.endsWith(" ") == true
+                val written = !spaced && target.after(1)?.firstOrNull()?.isWhitespace() != true
+                if (written) target.batch { write(" ") }
+                // The keyboard's space only where it put one (review: the text's own space after it swallowed the next tap)
+                autoSpace = spaced || written
+            }
+            lastSpace = null
+            updateCapitals()
             updatePredictions()
             return
         }
@@ -1824,7 +1906,7 @@ class KeyboardController(
     /**
      * The word before the one just ended ([final], typed as [typed]; [before] the text before it) changed into its confusion set's other form where the two words together clearly favor it (`Suggester.prefersBefore`): only a word this keyboard ended as typed just before, not one whose correction was undone here, only with autocorrect on. Both words as typed and as they now are, for the strip's Undo (Delete right after puts both back).
      */
-    private fun retroCorrection(before: String?, typed: String, final: String): Pair<String, String>? {
+    private fun retroCorrection(before: String?, typed: String, final: String, finalCounted: Boolean = true): Pair<String, String>? {
         val first = lastWordOf(before) ?: return null
         if (lastKept != first || first.lowercase(keyboard.locale) in rejected) return null
         val options = suggestOptions()?.takeIf { it.autocorrect } ?: return null
@@ -1849,7 +1931,9 @@ class KeyboardController(
                 pairs.unrecord(it, first, keyboard.tag)
                 pairs.record(it, other, keyboard.tag, clock())
             }
-            pairs.unrecord(first, final, keyboard.tag)
+            // [finalCounted]: the pair with the word that settled it was counted (a typed one's at its end; a glided one's isn't yet: nothing to take back; review)
+            if (finalCounted) pairs.unrecord(first, final, keyboard.tag)
+            retroPairUsed = pairs.lastUsed(other, final, keyboard.tag)
             pairs.record(other, final, keyboard.tag, clock())
         }
         lastPair = null
@@ -1871,7 +1955,8 @@ class KeyboardController(
         composing = ""
         takenUp = false
         suggestions = Suggestions.NONE
-        val correction = if (autocorrect && word.lowercase(keyboard.locale) !in rejected) correctionFor(word) else null
+        // A trailing apostrophe is kept: a plural's possessive or a closing quote, not a typo (review: "girls'" lost it)
+        val correction = if (autocorrect && word.lowercase(keyboard.locale) !in rejected) correctionFor(word)?.takeUnless { word.last() in "'’" && it.equals(word.dropLast(1), ignoreCase = true) } else null
         return if (correction != null && correction != word) {
             target.commit(correction)
             advance(correction.length - word.length)
@@ -2354,7 +2439,15 @@ class KeyboardController(
     private fun updateCapitals() {
         capitalsStale = false
         // The search's query takes no automatic capitals: the field's text before the cursor isn't what's typed
-        val capital = emojiQuery == null && TextRules.wantsCapitals(field, settings.autoCapitals) && TextRules.capitalize(target.before(CONTEXT), field, settings.autoCapitals)
+        // With a space owed after a glided word's punctuation, or the one a letter tapped after a glided word gets, as if it were there (owner, 8 Dec 2026: "działa. A"; review: a name field's next word); where the app gives no text, after a word
+        val owes = pendingSpace || glided?.let { !it.endsWith(" ") && !field.url && !field.email } == true
+        val text = target.before(CONTEXT)
+        val before = when {
+            text == null && owes -> if (pendingSpace && owedAfterSentence) "a. " else "a "
+            owes -> "$text "
+            else -> text
+        }
+        val capital = emojiQuery == null && TextRules.wantsCapitals(field, settings.autoCapitals) && TextRules.capitalize(before, field, settings.autoCapitals)
         shift.automatic(capital)
         shiftChanged()
     }
@@ -2418,7 +2511,22 @@ class KeyboardController(
         private const val PREDICTIONS = 3
 
         /** Punctuation that goes before a picked suggestion's space (SPEC §6.2). */
-        private val SWAPPED_PUNCTUATION = setOf(".", ",", "!", "?", ";", ":")
+        private val SWAPPED_PUNCTUATION = setOf(".", ",", "!", "?", ";", ":", ")", "]", "}", "…", "”", "»", "«")
+
+        /** Closing brackets and quotes. */
+        private val CLOSING_MARKS = setOf(")", "]", "}", "”", "\"", "»", "«")
+
+        /** Marks ending a sentence: the next word's capital. */
+        private val SENTENCE_MARKS = setOf(".", "!", "?", "…")
+
+        /** How far back a straight quote's pair is looked for. */
+        private const val QUOTE_CONTEXT = 2000
+
+        /** Marks standing apart after a glided word: a space before them, the next word's space owed (review: "She –i", "She& go"). */
+        private val STANDS_APART = setOf("–", "—", "−", "&")
+
+        /** Punctuation that ends a glided word and owes the next word a space: the sentence's and the clause's marks, closing brackets and quotes, the ellipsis. */
+        private val OWING_PUNCTUATION = setOf(".", ",", "!", "?", ";", ":", "…", ")", "]", "}", "”", "\"", "»", "«")
 
         /** Where a sentence ends, for its words (SPEC §6.6). */
         private const val SENTENCE_ENDS = ".!?…\n"
@@ -2441,7 +2549,7 @@ data class TrailPoint(val x: Float, val y: Float, val time: Long)
 private const val GLIDE_JOINS = "([{„‚¿¡/@#_"
 
 /** Typed right after a glided word, these get a space before them: the dashes stand between spaces, the minus sign too (held on the hyphen beside them; owner's test, 8 Dec 2026: "pauzy− jest"); opening brackets and quotes begin something new (owner, 8 Dec 2026: "hello(world"); the guillemets by language ([opensAfterGlide]). */
-private val SPACED_AFTER_GLIDE = setOf("–", "—", "−", "(", "[", "{", "„")
+private val SPACED_AFTER_GLIDE = setOf("–", "—", "−", "&", "(", "[", "{", "„")
 
 /** The editing panel's commands that change neither the text nor the cursor's place. */
 private val KEEP_GLIDE_COMMANDS = setOf("copy", "select", "select_all")
