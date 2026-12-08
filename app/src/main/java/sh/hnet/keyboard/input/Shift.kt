@@ -20,6 +20,9 @@ class Shift {
     /** Letters are capitals now. */
     val upper: Boolean get() = held || mode != ShiftMode.OFF
 
+    /** Once is automatic capitals' (not the user's, not held): a glide works its capital out from the text it goes into (review). */
+    val automaticOnce: Boolean get() = mode == ShiftMode.ONCE && automatic && !held
+
     fun down() {
         held = true
         typedWhileHeld = false

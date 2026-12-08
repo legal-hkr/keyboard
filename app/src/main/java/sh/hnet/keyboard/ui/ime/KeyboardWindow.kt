@@ -112,7 +112,8 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
         ) {
             val editing = controller.panel == PanelKind.EDITING
             // A field with suggestions: their strip throughout (empty between words), unless the tools button asked for the tools (owner, 6 Dec 2026)
-            val suggesting = controller.offersSuggestions
+            // A glide's guess and alternatives also where the field asks for no suggestions (owner, 8 Dec 2026)
+            val suggesting = controller.offersSuggestions || controller.glideStrip != null
             // The password manager's offers come first while the field is empty (SPEC §6.8, owner 6 Dec 2026); the tools button shows the tools instead
             // A glide's guess and offer over the password manager's chips (review: the first word of a field was hidden behind them)
             val offers = controller.autofillShown && autofill.isNotEmpty() && controller.glideStrip == null

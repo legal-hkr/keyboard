@@ -227,6 +227,8 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         }
         // A glide's decoding on the suggestions' thread, never dropped for a newer request (the word must go in)
         controller.scheduleGlide = { compute, deliver ->
+            // A guess still waiting is for a path that's done: skipped (review: the word waited behind it)
+            guesses.incrementAndGet()
             suggestThread.execute {
                 val words = try {
                     compute()
@@ -241,7 +243,11 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
         controller.scheduleGuess = { compute, deliver ->
             val guess = guesses.incrementAndGet()
             suggestThread.execute {
-                if (guess != guesses.get()) return@execute
+                // Skipped (a newer guess, or a glide's decoding, came): said so, so the next guess may be asked (review: the pill stood still 150 ms)
+                if (guess != guesses.get()) {
+                    mainThread.post { deliver(null) }
+                    return@execute
+                }
                 val result = try {
                     compute()
                 } catch (e: RuntimeException) {
@@ -372,7 +378,16 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
             if (controller.settings.rememberPerApp) app?.let { appLanguages[it] }?.let(controller::chooseLanguage)
         }
         // The keyboard's glide lexicons built ahead on the suggestions' thread (SPEC §8: the first glide shouldn't wait), only where gliding is on and the field composes words (review)
-        if (controller.settings.glide && Field.of(info.inputType, info.imeOptions).composes) controller.suggesterFor(controller.keyboard)?.let { suggester -> suggestThread.execute { suggester.prepareGlide() } }
+        if (controller.settings.glide && Field.of(info.inputType, info.imeOptions).composes) controller.suggesterFor(controller.keyboard)?.let { suggester ->
+            suggestThread.execute {
+                // Guarded as the glides are: a failure here would end the suggestions' thread (review)
+                try {
+                    suggester.prepareGlide()
+                } catch (e: RuntimeException) {
+                    Log.e(TAG, "Glide lexicons failed: ${e.javaClass.simpleName}")
+                }
+            }
+        }
         // A voice input method to hand over to (SPEC §15): its tool shows only then
         controller.voiceInput = voiceMethod() != null
         // The fresh copy's minute and the recent clips' time, checked as a field starts (review: after a sleep they outlived them)

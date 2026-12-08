@@ -44,7 +44,21 @@ class UserPairs {
     fun unrecord(first: String, second: String, language: String, lastUsed: Long? = null) {
         val key = key(first, second, language)
         val known = pairs[key] ?: return
-        if (known.count <= 1) drop(key) else pairs[key] = known.copy(count = known.count - 1, lastUsed = lastUsed ?: known.lastUsed)
+        if (known.count <= 1) {
+            drop(key)
+        } else {
+            val restored = known.copy(count = known.count - 1, lastUsed = lastUsed ?: known.lastUsed)
+            if (lastUsed == null) {
+                pairs[key] = restored
+            } else {
+                // Its place among the recent ones by its time (review: it stayed the most recent, the last to go): before the pairs used since, which keep their order; no sorting (review: 30,000 on the main thread)
+                val later = pairs.entries.filter { it.key != key && it.value.lastUsed > lastUsed }.map { it.key to it.value }
+                pairs.remove(key)
+                for ((k, _) in later) pairs.remove(k)
+                pairs[key] = restored
+                for ((k, v) in later) pairs[k] = v
+            }
+        }
         changes++
     }
 

@@ -205,7 +205,8 @@ class TouchMachine(private val host: TouchHost, var config: TouchConfig) {
                 if (pointer.path.isNotEmpty()) pointer.path += x to y
                 // Half a pitch before the long-press delay (the popup would have opened, and from then movement only selects in it): a glide (SPEC §8.5), from a letter or Shift
                 // One glide at a time; Shift held for another finger's keys never glides (review)
-                if (config.glide && traveled > config.slideThreshold && glidesFrom(box) && !(box.key.kind == KeyKind.SHIFT && pointer.chorded) &&
+                // The key the finger came down on decides (its path starts only there): a period moved onto a letter isn't a glide (review: the period was lost)
+                if (config.glide && pointer.path.isNotEmpty() && traveled > config.slideThreshold && glidesFrom(box) && !(box.key.kind == KeyKind.SHIFT && pointer.chorded) &&
                     pointers.values.none { it !== pointer && (it.mode == Mode.GLIDE || (it.mode == Mode.PRESS && it.box?.key?.kind == KeyKind.CHAR)) }
                 ) {
                     val fromShift = box.key.kind == KeyKind.SHIFT

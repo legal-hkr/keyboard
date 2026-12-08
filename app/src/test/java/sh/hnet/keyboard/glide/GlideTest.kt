@@ -132,4 +132,60 @@ class GlideTest {
         repeat(30) { if (suggester.glide(glide("kraków", keys, random, 0.2f), null, SuggestOptions()).firstOrNull() == "Kraków") hits++ }
         assertTrue("$hits of 30", hits >= 25)
     }
+
+    @Test
+    fun `in landscape the rows are brought 1-4 keys apart, the glides as accurate as in portrait (review)`() {
+        // A phone in landscape: 90 px letters, rows 43.5 px apart (about 0.5 key)
+        val geometry = sh.hnet.keyboard.layout.Geometry.place(sh.hnet.keyboard.layout.Panels.build(Fixtures.input(kind = sh.hnet.keyboard.layout.PanelKind.LETTERS)), 900f, sh.hnet.keyboard.layout.Metrics(rowPitch = 43.5f, sidePadding = 0f, topPadding = 2f, bottomPadding = 2f, gapX = 6f, gapY = 4f))
+        val (across, down) = GlideKeys.units(geometry.keys)!!
+        val keys = GlideKeys.of(geometry.keys, across, down)
+        val q = keys.centers.getValue('q'.code)
+        val a = keys.centers.getValue('a'.code)
+        assertEquals(GlideKeys.ROW_HEIGHT, a.y - q.y, 0.05f)
+        val dictionary = dictionary("src/main/assets/dictionaries/main_pl.dict")
+        val suggester = Suggester(listOf(Source("pl", dictionary, Proximity.NONE)), Locale.forLanguageTag("pl"), glideKeys = GlideKeys.of(Fixtures.layout("qwerty_pl")))
+        val random = Random(11)
+        val words = ArrayList<String>()
+        dictionary.forEachWord { if (it.frequency >= 120 && it.word.length >= 3 && it.word.all(Char::isLetter) && it.word == it.word.lowercase() && !it.possiblyOffensive && !it.notAWord) words += it.word }
+        val sample = words.shuffled(random).take(100)
+        val top1 = sample.count { word -> suggester.glide(glide(word, keys, random, 0.25f), null, SuggestOptions(), keys = keys).firstOrNull() == word }
+        assertTrue("$top1 of 100", top1 >= 85)
+    }
+
+    @Test
+    fun `a glide from Shift keeps a word's first letter where the rest is a word too, or offers it beside where the paths are the same (review - znana came out nana)`() {
+        val misses = ArrayList<String>()
+        for ((file, layout, tag, list) in listOf(
+            listOf("main_pl.dict", "qwerty_pl", "pl", listOf("znana", "zrobić", "stanie")),
+            listOf("main_en_US.dict", "qwerty_us", "en", listOf("sand", "steam", "spark")),
+        ).map { Quad(it[0] as String, it[1] as String, it[2] as String, @Suppress("UNCHECKED_CAST") (it[3] as List<String>)) }) {
+            val keys = GlideKeys.of(Fixtures.layout(layout))
+            val suggester = Suggester(listOf(Source(tag, dictionary("src/main/assets/dictionaries/$file"), Proximity.NONE)), Locale.forLanguageTag(tag), glideKeys = keys)
+            val z = keys.centers.getValue('z'.code)
+            // Shift's center, and a finger on its right half (z within reach: the word compared from z too)
+            for (shiftX in listOf(z.x - 1.25f, z.x - 0.9f)) {
+                for (word in list) {
+                    val body = glide(word, keys)
+                    val lead = GlideDecoder.resample(listOf(GlidePoint(shiftX, z.y), body.first()), 12)
+                    // The first where it's another path; s on the line from Shift to a, t and p, "and", "team" and "park" the same way: beside it
+                    val found = suggester.glide(lead + body, null, SuggestOptions(), freeStart = true).map { it.lowercase() }
+                    if (if (tag == "pl") found.firstOrNull() != word else word !in found) misses += "$word→$found"
+                }
+            }
+        }
+        assertTrue("$misses", misses.size <= 1)
+    }
+
+    private data class Quad(val a: String, val b: String, val c: String, val d: List<String>)
+
+    @Test
+    fun `degenerate glides give nothing or something, never a crash (review)`() {
+        val keys = GlideKeys.of(Fixtures.layout("qwerty_us"))
+        val suggester = Suggester(listOf(Source("en", dictionary("src/main/assets/dictionaries/main_en_US.dict"), Proximity.NONE)), Locale.US, glideKeys = keys)
+        val e = keys.centers.getValue('e'.code)
+        for (glide in listOf(listOf(e), List(2) { e }, List(50) { e }, listOf(GlidePoint(40f, 40f), GlidePoint(41f, 40f)))) {
+            for (free in listOf(false, true)) suggester.glide(glide, null, SuggestOptions(), freeStart = free)
+        }
+        assertTrue(suggester.glide(emptyList(), null, SuggestOptions()).isEmpty())
+    }
 }

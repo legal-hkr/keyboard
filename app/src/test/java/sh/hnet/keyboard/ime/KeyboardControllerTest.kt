@@ -1984,7 +1984,7 @@ class KeyboardControllerTest {
         glideOver("lets") { while (waiting.isNotEmpty()) waiting.removeFirst().invoke() }
         while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
         assertEquals("She lets x go. She lets", field.text.toString())
-        // An address gets no spaces put in (review)
+        // An address gets no spaces after its punctuation (review)
         field.text.clear()
         field.start = 0
         field.end = 0
@@ -1997,6 +1997,10 @@ class KeyboardControllerTest {
         glideOver("go")
         while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
         assertEquals("go/go", field.text.toString())
+        // Two glided words in a row get their space (owner, 8 Dec 2026: the address bar searches)
+        glideOver("go")
+        while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
+        assertEquals("go/go go", field.text.toString())
     }
 
     @Test
@@ -2085,5 +2089,109 @@ class KeyboardControllerTest {
         popupComma()
         glideOver("go")
         assertEquals("she let's, go ${picked.word}, go", field.text.toString())
+    }
+
+    private fun glideSuggester(): sh.hnet.keyboard.suggest.Suggester {
+        val dictionary = sh.hnet.keyboard.dictionary.BinaryDictionary.read(java.nio.ByteBuffer.wrap(java.io.File("src/test/resources/pairs_en.dict").readBytes()))
+        val source = sh.hnet.keyboard.suggest.Source("en", dictionary, sh.hnet.keyboard.suggest.Proximity.of(Fixtures.layout("qwerty_us")))
+        return sh.hnet.keyboard.suggest.Suggester(listOf(source), java.util.Locale.US, words, pairs, sh.hnet.keyboard.glide.GlideKeys.of(Fixtures.layout("qwerty_us")))
+    }
+
+    @Test
+    fun `a glided word's capital counts the space the glide puts in, all capitals where the field wants them (review)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        glideOver("she")
+        // A period tapped, no space: the next glide's space makes it a sentence's start
+        tap(box("."))
+        glideOver("go")
+        assertEquals("She. Go", field.text.toString())
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
+        glideOver("go")
+        assertEquals("GO", field.text.toString())
+    }
+
+    @Test
+    fun `a glide in a word's middle stands apart, a bracket after a glide gets its space, a tap on the glided word keeps it (owner, 8 Dec 2026)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        controller.update(controller.settings.copy(autoCapitals = false))
+        field.text.append("hello")
+        field.start = 2
+        field.end = 2
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("go")
+        assertEquals("he go llo", field.text.toString())
+        // Punctuation goes before the space after it (review)
+        tap(box("."))
+        assertEquals("he go. llo", field.text.toString())
+        field.text.clear()
+        field.text.append("hello")
+        field.start = 2
+        field.end = 2
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("go")
+        // Delete takes it whole, its spaces too
+        tap(box(KeyKind.DELETE))
+        assertEquals("hello", field.text.toString())
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT)
+        glideOver("go")
+        tap(box(KeyKind.SYMBOLS))
+        tap(box("("))
+        tap(box(KeyKind.LETTERS))
+        assertEquals("go (", field.text.toString())
+        glideOver("go")
+        assertEquals("go (go", field.text.toString())
+        // A tap on the glided word: kept, the offer gone, Delete takes a character
+        controller.pick(controller.glideStrip!!.middle!!)
+        assertEquals(null, controller.glideStrip)
+        tap(box(KeyKind.DELETE))
+        assertEquals("go (g", field.text.toString())
+    }
+
+    @Test
+    fun `Shift tapped once capitalizes the first of two quick glides only (review)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+        val waiting = ArrayDeque<() -> Unit>()
+        controller.scheduleGlide = { compute, deliver -> waiting.addLast { deliver(compute()) } }
+        tap(box(KeyKind.SHIFT))
+        glideOver("she")
+        glideOver("go")
+        while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
+        assertEquals("She go", field.text.toString())
+    }
+
+    @Test
+    fun `a field asking for no suggestions glides, the strip showing the glide's own (owner, 8 Dec 2026)`() {
+        val suggester = glideSuggester()
+        controller.suggesterFor = { suggester }
+        controller.update(controller.settings.copy(autoCapitals = false))
+        controller.userWords = words
+        controller.userPairs = pairs
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        assertFalse(controller.offersSuggestions)
+        glideOver("she")
+        glideOver("go")
+        assertEquals("she go", field.text.toString())
+        assertEquals("go", controller.glideStrip?.middle?.word)
+        // The learned words glide there too, their pairs counted (owner, 8 Dec 2026: a street's name)
+        assertEquals(1, pairs.count("she", "go", listOf(controller.keyboard.tag)))
+        // A password: no glide, the press follows the finger
+        field.text.clear()
+        field.start = 0
+        field.end = 0
+        start(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        glideOver("go")
+        assertEquals("o", field.text.toString())
     }
 }

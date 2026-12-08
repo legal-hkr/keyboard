@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -52,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -212,51 +214,71 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
             }
         }
         controller.sideColumn?.let { SideButtons(controller, it, Modifier.dimmed(dim)) }
-        if (controller.settings.glideTrail) GlideTrail(controller)
+        // Over the strip, not the see-through preview zone above it (review: it drew over the app)
+        if (controller.settings.glideTrail) GlideTrail(controller, measures.keysTop - with(LocalDensity.current) { PREVIEW_ZONE.toPx() })
         Overlays(controller, measures, geometry.width)
     }
     Ticker(controller)
 }
 
 /**
- * The glide's trail over the keys (SPEC §8.2): `primary` at 60%, 12 dp under the finger narrowing to 4 dp and to nothing at its tail, the last 250 ms of the path; on the lift the whole trail narrows away on the fast effects spring.
+ * The glide's trail over the keys (SPEC §8.2): `primary` at 60%, 12 dp under the finger narrowing to 4 dp and to nothing at its tail, the last 250 ms of the path; on the lift the whole trail narrows away on the fast effects spring. It may run up over the strip [above] (px; owner, 8 Dec 2026: it was cut at the keys' edge). Composed again only when a glide begins or the trail is gone: the points and the width are read while drawing (review).
  */
 @Composable
-private fun GlideTrail(controller: KeyboardController) {
-    val trail = controller.glideTrail
-    // The last trail, kept to narrow away after the lift
-    var last by remember { mutableStateOf<List<TrailPoint>>(emptyList()) }
+private fun GlideTrail(controller: KeyboardController, above: Float) {
+    val gliding by remember(controller) { derivedStateOf { controller.glideTrail.isNotEmpty() } }
+    // Full at once when a glide begins, narrowing away after the lift (review: it grew from nothing at every start)
+    val width = remember { Animatable(0f) }
+    val spec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    LaunchedEffect(gliding) {
+        if (gliding) width.snapTo(1f) else width.animateTo(0f, spec)
+    }
     // Now, every frame while gliding: a finger standing still lets its trail shorten too (review)
     var now by remember { mutableLongStateOf(0L) }
-    val gliding = trail.isNotEmpty()
     LaunchedEffect(gliding) {
         while (gliding) withFrameMillis { now = SystemClock.uptimeMillis() }
     }
-    val width by animateFloatAsState(if (trail.isEmpty()) 0f else 1f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "trail")
-    if (trail.isNotEmpty()) last = trail
-    val shown = trail.ifEmpty { last }
-    if (shown.size < 2 || width == 0f) return
+    val visible by remember { derivedStateOf { gliding || width.value > 0f } }
+    if (!visible) return
+    // The last trail, kept to narrow away after the lift (no state: written while drawing)
+    val last = remember { arrayOf<List<TrailPoint>>(emptyList()) }
     val color = MaterialTheme.colorScheme.primary
     val density = LocalDensity.current
     val head = with(density) { TRAIL_HEAD.toPx() }
     val middle = with(density) { TRAIL_MIDDLE.toPx() }
+    val extra = above.roundToInt().coerceAtLeast(0)
     // Drawn whole, then see-through as one (owner, 8 Dec 2026): the segments' round ends overlapping don't show darker
     Canvas(
-        Modifier.fillMaxSize().graphicsLayer {
-            alpha = TRAIL_ALPHA
-            compositingStrategy = CompositingStrategy.Offscreen
-        },
+        Modifier
+            .fillMaxSize()
+            .layout { measurable, constraints ->
+                // As tall as the keys and the strip above them, placed up by the strip
+                val tall = constraints.copy(minHeight = constraints.maxHeight + extra, maxHeight = constraints.maxHeight + extra)
+                val placeable = measurable.measure(tall)
+                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, -extra) }
+            }
+            .graphicsLayer {
+                alpha = TRAIL_ALPHA
+                compositingStrategy = CompositingStrategy.Offscreen
+            },
     ) {
+        val trail = controller.glideTrail
+        if (trail.isNotEmpty()) last[0] = trail
+        val shown = trail.ifEmpty { last[0] }
+        val scale = width.value
+        if (shown.size < 2 || scale <= 0f) return@Canvas
         // Now while gliding, the lift's frame after it (the last points' time would make a still finger's faded trail young again; review)
         val newest = maxOf(shown.last().time, now)
-        for (i in 1 until shown.size) {
-            val a = shown[i - 1]
-            val b = shown[i]
-            val age = ((newest - b.time).toFloat() / TRAIL_MS).coerceIn(0f, 1f)
-            // Its full width at the finger, a third at 80% of its time, nothing at its end
-            val stroke = if (age < 0.8f) head + (middle - head) * (age / 0.8f) else middle * (1f - (age - 0.8f) / 0.2f)
-            // Nothing at all past its end (a width of 0 draws a hairline; review)
-            if (stroke * width > 0f) drawLine(color, Offset(a.x, a.y), Offset(b.x, b.y), strokeWidth = stroke * width, cap = StrokeCap.Round)
+        translate(top = extra.toFloat()) {
+            for (i in 1 until shown.size) {
+                val a = shown[i - 1]
+                val b = shown[i]
+                val age = ((newest - b.time).toFloat() / TRAIL_MS).coerceIn(0f, 1f)
+                // Its full width at the finger, a third at 80% of its time, nothing at its end
+                val stroke = (if (age < 0.8f) head + (middle - head) * (age / 0.8f) else middle * (1f - (age - 0.8f) / 0.2f)) * scale
+                // Nothing at all past its end (a width of 0 draws a hairline; review)
+                if (stroke > 0f) drawLine(color, Offset(a.x, a.y), Offset(b.x, b.y), strokeWidth = stroke, cap = StrokeCap.Round)
+            }
         }
     }
 }

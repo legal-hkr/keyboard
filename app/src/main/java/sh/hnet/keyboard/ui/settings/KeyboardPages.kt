@@ -87,7 +87,7 @@ internal fun rememberKeyboardSettings(): Pair<KeyboardSettings, ((KeyboardSettin
 }
 
 /**
- * Typing (SPEC §16.2): the corrections (autocorrect, missing Polish letters included; automatic capitals, the double space's period), the suggestions (shown, next words, learning) and how the keys act (key preview, long-press delay). The number row and the long-press characters are on Appearance, where the preview shows them (owner, 6 Dec 2026).
+ * Typing (SPEC §16.2): the corrections (autocorrect, missing Polish letters included; automatic capitals, the double space's period), the suggestions (shown – always while glide typing is on –, next words, learning), glide typing (on, its trail; owner, 8 Dec 2026: a group of its own) and how the keys act (key preview, long-press delay). The number row and the long-press characters are on Appearance, where the preview shows them (owner, 6 Dec 2026).
  */
 @Composable
 fun TypingScreen(onBack: () -> Unit) {

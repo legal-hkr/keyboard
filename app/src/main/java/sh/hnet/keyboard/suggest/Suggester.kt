@@ -12,6 +12,7 @@ import sh.hnet.keyboard.glide.GlideKeys
 import sh.hnet.keyboard.glide.GlideLexicon
 import sh.hnet.keyboard.glide.GlidePoint
 import sh.hnet.keyboard.learn.UserPairs
+import sh.hnet.keyboard.learn.UserWord
 import sh.hnet.keyboard.learn.UserWords
 
 /** One of the strip's three slots (SPEC §6.2): a word and what it is to the typed one; [learned] where it's one of the user's words and no dictionary's (a long press offers to forget it, SPEC §6.5). */
@@ -320,16 +321,7 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     /** Each source's words as glides over the keyboard's layout (SPEC §8), built at the first glide (some 50 ms a dictionary); none without [glideKeys]. */
     private val glideLexicons: List<GlideLexicon> by lazy {
         val keys = glideKeys ?: return@lazy emptyList()
-        sources.map { source ->
-            val words = ArrayList<Pair<String, Int>>()
-            try {
-                // Not what isn't a word ("alot"), nor what may offend: a glide puts its word in without asking
-                source.dictionary.forEachWord { if (!it.notAWord && !it.possiblyOffensive) words += it.word to it.frequency }
-            } catch (_: DictionaryFormatException) {
-                words.clear()
-            }
-            GlideLexicon(keys, words.asSequence())
-        }
+        sources.map { source -> lexiconOf(source.dictionary, keys) }
     }
 
     /** The glide's lexicons built ahead (off the main thread), so the first glide doesn't wait for them. */
@@ -337,21 +329,28 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
         glideLexicons.size
     }
 
-    /** The learned words as glides, built again when they change. */
+    /** The learned words as glides, built again when they change: the lists they came from, their words, the lexicon. */
     @Volatile
-    private var learnedGlides: Pair<List<Triple<String, Int, String>>, GlideLexicon>? = null
+    private var learnedGlides: Triple<List<List<UserWord>>, List<Triple<String, Int, String>>, GlideLexicon>? = null
 
     private fun learnedLexicon(): GlideLexicon? {
         val keys = glideKeys ?: return null
         val words = userWords ?: return null
+        val lists = sources.map { words.learned(it.language) }
+        val cached = learnedGlides
+        // The same lists as last time (UserWords keeps one until a change): nothing to compare (review: every guess built up to 40,000 entries)
+        if (cached != null && cached.first.size == lists.size && cached.first.indices.all { cached.first[it] === lists[it] }) return cached.third
         // Built again only where the learned words changed, not at every seen-once use (review); the words read once, so the cache matches them
-        val learned = sources.flatMap { source -> words.learned(source.language).map { Triple(it.word, UserWords.frequencyOf(it), source.language) } }
-        learnedGlides?.takeIf { it.first == learned }?.let { return it.second }
-        return GlideLexicon(keys, learned.asSequence().map { it.first to it.second }).also { learnedGlides = learned to it }
+        val learned = sources.indices.flatMap { i -> lists[i].map { Triple(it.word, UserWords.frequencyOf(it), sources[i].language) } }
+        if (cached != null && cached.second == learned) {
+            learnedGlides = Triple(lists, learned, cached.third)
+            return cached.third
+        }
+        return GlideLexicon(keys, learned.asSequence().map { it.first to it.second }).also { learnedGlides = Triple(lists, learned, it) }
     }
 
     /**
-     * The words a glide may mean (its [points] in the units of [keys], the keys as on screen; the layout's own without), the likeliest first (SPEC §8; owner, 7 Dec 2026: the decoder after SHARK², the word before counted): each candidate's distance from the glide as a Gaussian of [GLIDE_SIGMA] key widths, its frequency and the pair with [context] (the user's or the dictionary's, as the typing's suggestions have it) as log-likelihoods; the learned words too where [options] allows.
+     * The words a glide may mean (its [points] in the units of [keys], the keys as on screen; the layout's own without), the likeliest first (SPEC §8; owner, 7 Dec 2026: the decoder after SHARK², the word before counted): each candidate's distance from the glide as Gaussians of the decoder's spreads ([GlideDecoder.cost]), its frequency and the pair with [context] (the user's or the dictionary's, as the typing's suggestions have it) as log-likelihoods; the learned words too where [options] allows.
      */
     fun glide(points: List<GlidePoint>, context: String?, options: SuggestOptions, previous: List<String> = emptyList(), limit: Int = 3, keys: GlideKeys? = null, freeStart: Boolean = false): List<String> {
         if (points.isEmpty() || glideKeys == null) return emptyList()
@@ -365,7 +364,8 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
             for (candidate in GlideDecoder.decode(points, lexicon, GLIDE_CANDIDATES, keys ?: lexicon.keys, freeStart)) {
                 val bonus = context?.let { pairBonus(it, candidate.word, candidate.frequency, options.learned) } ?: 0
                 // The ends as a Gaussian of their own: a word ending a key away from where the finger lifted loses about 118 frequency steps (owner, 8 Dec 2026: "hello" came out "help"; synthetic glides: 20 of 20 before, 0 now)
-                val score = -(candidate.distance * candidate.distance) / (2 * GLIDE_SIGMA * GLIDE_SIGMA) - candidate.ends / (2 * GLIDE_END_SIGMA * GLIDE_END_SIGMA) - candidate.turns / (2 * GLIDE_TURN_SIGMA * GLIDE_TURN_SIGMA) + (candidate.frequency + bonus + weight) * STEP_LOG
+                // The geometry as Gaussians of the decoder's spreads (GlideDecoder.cost), then the frequency, the pair and the language as log-likelihoods
+                val score = -GlideDecoder.cost(candidate) + (candidate.frequency + bonus + weight) * STEP_LOG
                 val key = candidate.word.lowercase(locale)
                 if (score > (best[key]?.second ?: -Float.MAX_VALUE)) best[key] = candidate.word to score
             }
@@ -409,14 +409,26 @@ class Suggester(private val sources: List<Source>, private val locale: Locale, p
     }
 
     private companion object {
-        /** The glide decoder's spread: a word's path this far off (in key widths) is one standard deviation away (tuned on synthetic glides: 0.15–0.2 best; the safer end). */
-        const val GLIDE_SIGMA = 0.2f
+        /** Each dictionary's lexicon for a placement of the letters, shared by the suggesters (review: Polski+English and English+Polski built both twice, some 80 MB); held as long as its dictionary is. */
+        private val lexicons = java.util.WeakHashMap<BinaryDictionary, MutableMap<Pair<Map<Int, GlidePoint>, Map<Int, Int>>, GlideLexicon>>()
 
-        /** The spread of a glide's ends around a word's first and last keys (key widths). */
-        const val GLIDE_END_SIGMA = 0.35f
-
-        /** The spread of a glide's turns around a word's (key widths). */
-        const val GLIDE_TURN_SIGMA = 0.7f
+        /** [dictionary]'s words as glides over [keys]: not what isn't a word ("alot"), nor what may offend (a glide puts its word in without asking); none where it can't be read or doesn't fit in memory (review). */
+        fun lexiconOf(dictionary: BinaryDictionary, keys: GlideKeys): GlideLexicon {
+            val key = keys.centers to keys.held
+            synchronized(lexicons) { lexicons[dictionary]?.get(key)?.let { return it } }
+            val lexicon = try {
+                val words = ArrayList<Pair<String, Int>>()
+                dictionary.forEachWord { if (!it.notAWord && !it.possiblyOffensive) words += it.word to it.frequency }
+                GlideLexicon(keys, words.asSequence())
+            } catch (_: DictionaryFormatException) {
+                GlideLexicon(keys, emptySequence())
+            } catch (_: OutOfMemoryError) {
+                // Not kept: tried again when memory may be free (review)
+                return GlideLexicon(keys, emptySequence())
+            }
+            synchronized(lexicons) { lexicons.getOrPut(dictionary) { HashMap() }[key] = lexicon }
+            return lexicon
+        }
 
         /** Candidates each lexicon gives a glide before the ranking. */
         const val GLIDE_CANDIDATES = 30

@@ -16,7 +16,7 @@ data class GlidePoint(val x: Float, val y: Float)
 /**
  * Where each letter's key is (SPEC §8), in key widths: the letters of a layout by their search form ([Folding]) – a Polish "ż" glides over "z" – except where the layout has a key of its own for a letter with its diacritic (German ä, ö, ü). Pure.
  */
-class GlideKeys(val centers: Map<Int, GlidePoint>, private val held: Map<Int, Int> = emptyMap()) {
+class GlideKeys(val centers: Map<Int, GlidePoint>, val held: Map<Int, Int> = emptyMap()) {
     /** The key a word's letter is typed on: its own, the one it's held on (German ß on s; review: "groß" was never found), or its bare letter's; null where the layout has none (a digit, an apostrophe: not on the path). */
     fun keyOf(codePoint: Int): Int? {
         val lower = Character.toLowerCase(codePoint)
@@ -30,15 +30,27 @@ class GlideKeys(val centers: Map<Int, GlidePoint>, private val held: Map<Int, In
         /** A row's height in key widths: a key is about this much taller than wide (the default height's 48 dp keys of about 34 dp). */
         const val ROW_HEIGHT = 1.4f
 
-        /** The letters' keys as the keys area places them ([boxes], in pixels), in [unit]s (the letters' pitch): split halves and one-handed mode as they are on screen. */
-        fun of(boxes: List<KeyBox>, unit: Float): GlideKeys {
+        /**
+         * The keys area's units for [boxes] (pixels): across the letters' pitch, down the rows' pitch over [ROW_HEIGHT], so the rows stand 1.4 keys apart wherever they are (review: in landscape they stood 0.5 apart, the decoder's radii took in three rows); null without letters.
+         */
+        fun units(boxes: List<KeyBox>): Pair<Float, Float>? {
+            val letters = boxes.filter { it.key.kind == KeyKind.CHAR }
+            val across = letters.minOfOrNull { it.touch.width }?.takeIf { it > 0f } ?: return null
+            val rows = letters.map { it.visual.centerY }.distinct().sorted()
+            val steps = rows.zipWithNext { a, b -> b - a }.filter { it > across / 10 }.sorted()
+            val down = steps.getOrNull(steps.size / 2)?.let { it / ROW_HEIGHT } ?: across
+            return across to down
+        }
+
+        /** The letters' keys as the keys area places them ([boxes], in pixels), in units [across] and [down] ([units]): split halves and one-handed mode as they are on screen. */
+        fun of(boxes: List<KeyBox>, across: Float, down: Float = across): GlideKeys {
             val centers = HashMap<Int, GlidePoint>()
             val held = HashMap<Int, Int>()
             for (box in boxes) {
                 val text = box.key.text
                 if (box.key.kind != KeyKind.CHAR || text.codePointCount(0, text.length) != 1 || !Character.isLetter(text.codePointAt(0))) continue
                 val letter = Character.toLowerCase(text.codePointAt(0))
-                centers[letter] = GlidePoint(box.visual.centerX / unit, box.visual.centerY / unit)
+                centers[letter] = GlidePoint(box.visual.centerX / across, box.visual.centerY / down)
                 for (row in box.key.popup.rows) for (cell in row) {
                     if (cell.text.codePointCount(0, cell.text.length) == 1 && Character.isLetter(cell.text.codePointAt(0))) held.putIfAbsent(Character.toLowerCase(cell.text.codePointAt(0)), letter)
                 }
@@ -101,6 +113,8 @@ class GlideLexicon(val keys: GlideKeys, words: Sequence<Pair<String, Int>>) {
             count++
         }
         size = count
+        // The most frequent first: a group cut short by the measuring limit loses its rarest words (review: it cut them in the trie's order)
+        for (group in groups.values) group.sortByDescending { it.frequency }
     }
 
     /** The words starting at one of [starts] and ending at one of [ends]. */
@@ -148,6 +162,22 @@ object GlideDecoder {
     /** From Shift every key passed may start the word: the words measured for each. */
     private const val MAX_MEASURED_START = 3000
 
+    /** From Shift, a start key whose way there turns away from a straight line by more than this (key widths) isn't tried: its cost outweighs any word's frequency (review: 1.7² over 2 × 0.35² is about 12 log units). */
+    private const val MAX_DETOUR = 1.7f
+
+    /** The spread of a glide's mean distance from a word's path (key widths; tuned on synthetic glides: 0.15–0.2 best, the safer end): the ranking's Gaussians, here for the cut to the best candidates too (review: the cut weighed them otherwise). */
+    const val SIGMA = 0.2f
+
+    /** The spread of a glide's ends around a word's first and last keys (key widths). */
+    const val END_SIGMA = 0.35f
+
+    /** The spread of a glide's turns around a word's (key widths). */
+    const val TURN_SIGMA = 0.7f
+
+    /** A candidate's geometric cost in log units: what the ranking subtracts before frequencies and the word before. */
+    fun cost(candidate: GlideCandidate): Float =
+        candidate.distance * candidate.distance / (2 * SIGMA * SIGMA) + candidate.ends / (2 * END_SIGMA * END_SIGMA) + candidate.turns / (2 * TURN_SIGMA * TURN_SIGMA)
+
     /**
      * [keys]: where the keys are now (the lexicon's letters, placed as on screen); the lexicon's own places by default. [freeStart]: a glide from Shift (owner, 7 Dec 2026: its first letter was always the z or a it passed first) – a word may start at any key the glide passes, the glide compared from the point nearest that key on. Each candidate's [GlideCandidate.ends] is how far the glide's ends are from the word's first and last keys (squared, key widths): the finger starts and ends on purpose (owner: "hello" came out "help", o and p side by side).
      */
@@ -164,6 +194,8 @@ object GlideDecoder {
         // From Shift each key passed has a budget of its own (review: the keys by Shift, z and a, used it all up before the word's)
         for (group in if (freeStart) starts.map { listOf(it) } else listOf(starts)) {
             var measured = 0
+            // From Shift: the glide from where it comes nearest the word's first key, the same for the whole group (one first key), worked out once (review)
+            var lead: Lead? = null
             for (word in lexicon.words(group, ends)) {
                 if (word.keys.any { it !in keys.centers }) continue
                 val from = passes(word.keys, keys, fine)
@@ -171,27 +203,35 @@ object GlideDecoder {
                 if (++measured > (if (freeStart) MAX_MEASURED_START else MAX_MEASURED)) break
                 val first = keys.centers.getValue(word.keys.first())
                 val lastKey = keys.centers.getValue(word.keys.last())
-                // From Shift: the glide from where it comes nearest the word's first key; the way there should be about straight (a word inside the glide, "day" in "monday", isn't one)
-                var detour = 0f
-                val (path, outline) = if (freeStart && from > 0) {
-                    val start = nearest(fine, from, first)
-                    var length = 0f
-                    for (i in 1..start) length += hypot(fine[i].x - fine[i - 1].x, fine[i].y - fine[i - 1].y)
-                    detour = length - hypot(fine[start].x - fine[0].x, fine[start].y - fine[0].y)
-                    resample(fine.subList(start, fine.size), SAMPLES).let { it to normalized(it) }
-                } else {
-                    sampled to shape
-                }
+                // Always trimmed from Shift, a word starting at the first key passed too (review: compared with the lead, "znana" lost to "nana")
+                val trimmed = if (freeStart) (lead?.takeIf { it.from == from } ?: lead(fine, from, first, corners).also { lead = it }) else null
+                // A start whose way there is far from straight can't win: the rest of the group goes too (review)
+                if (trimmed != null && trimmed.detour > MAX_DETOUR) break
                 val ideal = resample(word.keys.map { keys.centers.getValue(it) }, SAMPLES)
-                val location = meanDistance(path, ideal)
-                val form = meanDistance(outline, normalized(ideal))
+                val location = meanDistance(trimmed?.path ?: sampled, ideal)
+                val form = meanDistance(trimmed?.outline ?: shape, normalized(ideal))
                 val endMiss = hypot(last.x - lastKey.x, last.y - lastKey.y)
                 val startMiss = if (freeStart) 0f else hypot(glide.first().x - first.x, glide.first().y - first.y)
-                val turns = turns(word.keys, keys, if (freeStart && from > 0) nearest(fine, from, first).let { start -> corners.filter { it > start } } else corners, fine)
+                val detour = trimmed?.detour ?: 0f
+                val turns = turns(word.keys, keys, trimmed?.corners ?: corners, fine)
                 found += GlideCandidate(word.word, word.frequency, location * (1 - SHAPE_WEIGHT) + form * SHAPE_WEIGHT, endMiss * endMiss + startMiss * startMiss + detour * detour, turns)
             }
         }
-        return found.sortedBy { it.distance + it.ends + it.turns }.take(limit)
+        // The best by the ranking's own geometry (review)
+        return found.sortedBy { cost(it) }.take(limit)
+    }
+
+    /** A glide from Shift as a word starting at one key sees it: from [from] (where it first nears the key), the path, its outline, its turns and the detour of the way there. */
+    private class Lead(val from: Int, val path: List<GlidePoint>, val outline: List<GlidePoint>, val corners: List<Int>, val detour: Float)
+
+    /** The glide [fine] from the point nearest [first] on (reached first at [from]); the way there's length over the straight line is its detour ("day" isn't in "monday"). */
+    private fun lead(fine: List<GlidePoint>, from: Int, first: GlidePoint, corners: List<Int>): Lead {
+        val start = nearest(fine, from, first)
+        var length = 0f
+        for (i in 1..start) length += hypot(fine[i].x - fine[i - 1].x, fine[i].y - fine[i - 1].y)
+        val detour = length - hypot(fine[start].x - fine[0].x, fine[start].y - fine[0].y)
+        val path = resample(fine.subList(start, fine.size), SAMPLES)
+        return Lead(from, path, normalized(path), corners.filter { it > start }, detour)
     }
 
     /**

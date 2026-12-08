@@ -361,4 +361,16 @@ class TouchMachineTest {
         assertTrue(machine.move(4, e.touch.centerX, e.touch.centerY, 240).any { it is TouchEffect.GlideStarted })
         assertFalse(machine.move(3, a.touch.centerX, a.touch.centerY, 260).any { it is TouchEffect.GlideStarted })
     }
+
+    @Test
+    fun `a period moved onto a letter and on is no glide (review - the period was lost)`() {
+        machine.config = machine.config.copy(glide = true)
+        val period = key(".")
+        val l = key("l")
+        machine.down(1, period.touch.centerX, period.touch.centerY, 0)
+        val effects = machine.move(1, l.touch.centerX, l.touch.centerY, 40) + machine.move(1, l.touch.centerX + 3, l.touch.centerY, 60) + machine.move(1, l.touch.centerX - 20, l.touch.centerY, 80)
+        assertFalse(effects.any { it is TouchEffect.GlideStarted })
+        assertFalse(machine.gliding)
+        machine.cancel()
+    }
 }
