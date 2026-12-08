@@ -1,0 +1,4 @@
+v0.3.1
+
+Poprawki:
+- Klawisz usuwania tuż po geście usuwa samo słowo i zostawia spację przed nim, więc kolejne słowo, wpisane gestem albo z klawiszy, nie skleja się z poprzednim

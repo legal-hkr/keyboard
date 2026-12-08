@@ -1,0 +1,4 @@
+v0.3.1
+
+Fixes:
+- Delete right after a glide removes only the word and keeps the space before it, so the next word, glided or typed, no longer runs into the previous one

@@ -2,7 +2,7 @@
 
 A private on-screen keyboard for Android: Polish, English (US) and German layouts, suggestions and autocorrect from dictionaries on the phone, missing Polish letters added, context-aware suggestions, next-word suggestions from day one, glide typing, learned words, dictionaries from files, emoji with search, clipboard history, voice input through a voice keyboard, a space bar trackpad, an editing panel, one-handed mode, password manager suggestions in the strip, backup, and no Internet access.
 
-**Current version**: v0.3.0
+**Current version**: v0.3.1
 
 Source code and releases: [git.hnet.sh/hkr/keyboard](https://git.hnet.sh/hkr/keyboard)
 
