@@ -316,7 +316,10 @@ class KeyboardController(
     }
 
     /** The field takes suggestions: the strip is the suggestions' (its tools behind the tools button, even with nothing to suggest: no switching after every word; owner, 6 Dec 2026), a language without a dictionary too (its learned words; owner, 6 Dec 2026, SPEC §3.12's tools row not used), else the tools row. */
-    val offersSuggestions: Boolean get() = composesWords && settings.showsSuggestions
+    val offersSuggestions: Boolean get() = composesWords && showsSuggestions
+
+    /** Show suggestions, forced on only where glides can be: a dictionary that corrects (review: a language without one has no glides, its suggestions stay as chosen). */
+    private val showsSuggestions: Boolean get() = settings.suggestions || (settings.glide && suggesterFor(keyboard)?.corrects == true)
 
     /** The word being typed is composed (underlined) and ended with its correction and learning where they're on: the field takes suggestions and the keyboard has a suggester (every language: one without a dictionary has its learned words), whether or not the strip shows them (Show suggestions off keeps autocorrect; SPEC §16.2). */
     private val composesWords: Boolean get() = this.field.composes && suggesterFor(keyboard) != null
@@ -370,6 +373,15 @@ class KeyboardController(
 
     /** After a glide, while its word can be swapped: [alternative, the word put in, alternative] (SPEC §8.4). */
     private var glideOffer: Suggestions? by mutableStateOf(null)
+
+    /** The pair the glided word made with the word before it and the pair's time before it, taken back where the word is swapped or deleted (4c-2). */
+    private var glidePair: Triple<String, String, Long?>? = null
+
+    /** An edit or a field's change: a glide waiting is dropped (its word would go in elsewhere), and so is its guess (review: it hid the typing's suggestions). */
+    private fun edited() {
+        edits++
+        if (!machine.gliding) glideGuess = null
+    }
 
     /** The glide's words as the decoder ranked them, cased: the offer's order whichever is in (review). */
     private var glideWords: List<String> = emptyList()
@@ -473,7 +485,7 @@ class KeyboardController(
 
     /** A field got the keyboard (SPEC §5): its keypad or the letters, Shift as its text asks. The same field restarted by its app keeps the panel, Shift and the gesture (review: Caps lock and the symbols were lost on every restart). */
     fun start(field: Field, selectionStart: Int, selectionEnd: Int, restarting: Boolean = false) {
-        edits++
+        edited()
         glided = null
         glideGuess = null
         // A field (re)started: whatever was composing is its app's now, and no report is one of the last field's edits
@@ -526,7 +538,7 @@ class KeyboardController(
 
     /** The field went away or the keyboard hid (SPEC §20): every gesture dropped, nothing typed. */
     fun finish() {
-        edits++
+        edited()
         glided = null
         apply(machine.cancel())
         preview = null
@@ -568,7 +580,7 @@ class KeyboardController(
         finishWord()
         undo = null
         glided = null
-        edits++
+        edited()
         autoSpace = false
         removing = null
         // The cursor moved elsewhere: a space typed there is not a double space (review)
@@ -656,7 +668,7 @@ class KeyboardController(
     private fun switchTo(chosen: Keyboard, notify: Boolean) {
         if (chosen == keyboard) return
         // A glide's word waiting was the other language's (review)
-        edits++
+        edited()
         glided = null
         keyboard = chosen
         // A space before the switch and one after it are not a double space (review)
@@ -791,7 +803,7 @@ class KeyboardController(
             // No trackpad in the emoji search: the field's cursor isn't what's being typed (review)
             TouchEffect.TrackpadStarted -> if (emojiQuery == null) {
                 // The cursor moves: a glide's word waiting goes nowhere, Delete takes a character (review)
-                edits++
+                edited()
                 glided = null
                 finishWord()
                 undo = null
@@ -882,7 +894,7 @@ class KeyboardController(
     private fun typeText(typed: String, word: Boolean = true) {
         val afterGlide = glided != null
         glided = null
-        edits++
+        edited()
         // A letter typed: the fresh copy isn't offered again (owner, 7 Dec 2026)
         freshCopy = null
         undo = null
@@ -1112,7 +1124,7 @@ class KeyboardController(
 
     /** A clip tapped (SPEC §13.1): pasted where the cursor is (the word being typed ends first), the panel staying for more. */
     fun pasteClip(text: String) {
-        edits++
+        edited()
         glided = null
         // Pasted: the same text isn't offered fresh again (review)
         if (freshCopy?.text == text) freshCopy = null
@@ -1179,7 +1191,7 @@ class KeyboardController(
 
     /** The search pill tapped (SPEC §12.3): the letters back, typing into an empty query; the word being typed in the field ends first. */
     fun startEmojiSearch() {
-        edits++
+        edited()
         glided = null
         if (machine.active) apply(machine.cancel())
         finishWord()
@@ -1246,7 +1258,7 @@ class KeyboardController(
         // The action key's new line in a multi-line field that wants Send (SPEC §3.7)
         if (box.key.kind == KeyKind.ACTION) {
             // A glide's word and offer end with the line (review)
-            edits++
+            edited()
             glided = null
             lastSpace = null
             undo = null
@@ -1290,7 +1302,7 @@ class KeyboardController(
             setQuery("$query ")
             return
         }
-        edits++
+        edited()
         glided = null
         undo = null
         val now = clock()
@@ -1381,9 +1393,11 @@ class KeyboardController(
     /** The next glide waiting decoded, unless one is being decoded; one that ended before an edit is dropped (only it: those after the edit stay; review). */
     private fun nextGlide() {
         while (!decoding) {
-            val glide = glideQueue.removeFirstOrNull() ?: return
+            val glide = glideQueue.removeFirstOrNull() ?: break
             if (glide.at == edits) decodeGlide(glide)
         }
+        // Nothing decoding, waiting or gliding: no guess stays (review: one dropped or failed left its pill)
+        if (!decoding && glideQueue.isEmpty() && !machine.gliding) glideGuess = null
     }
 
     /** A glide's path decoded off the main thread and its word put in (SPEC §8.4). */
@@ -1424,11 +1438,40 @@ class KeyboardController(
             write(text)
         }
         glided = text
+        learnGlided(cased)
         glideWords = offered
         glideOffer = offer(cased, offered)
         glidesPut++
         shift.typed()
         updateCapitals()
+    }
+
+    /**
+     * A glided [word] just put in, learned from as a typed one (4c-2): the word before it counts as kept, a learned word as used, the pair with the word before it counted (where learning is on; a glide only puts in words the dictionaries or the learned words have, so nothing new is learned).
+     */
+    private fun learnGlided(word: String) {
+        confirmUse(word)
+        glidePair = null
+        if (!learning) return
+        // A learned word's use counts once the next word shows it stayed, as a typed one's (review: a swapped or deleted one rose too)
+        if (userWords?.isLearned(word, keyboard.tag) == true) pendingUse = word to keyboard.tag
+        val pairs = userPairs ?: return
+        val first = lastWordOf(textBefore(word)) ?: return
+        val before = pairs.lastUsed(first, word, keyboard.tag)
+        pairs.record(first, word, keyboard.tag, clock())
+        glidePair = Triple(first, word, before)
+        // Taken up again and ended (a fix by hand): it replaces this count, as a typed word's does (review)
+        val start = if (selectionStart >= 0) selectionStart - word.length else -1
+        lastPair = Triple(first, word, keyboard.tag) to start
+    }
+
+    /** The glided word's pair and pending use taken back: the word is swapped or deleted. */
+    private fun unpairGlided() {
+        val (first, second, before) = glidePair ?: return
+        glidePair = null
+        if (pendingUse?.first == second) pendingUse = null
+        userPairs?.unrecord(first, second, keyboard.tag, before)
+        if (lastPair?.first == Triple(first, second, keyboard.tag)) lastPair = null
     }
 
     /** The strip after a glide: [chosen] in the middle, the others of [words] (best first) beside it. */
@@ -1447,13 +1490,15 @@ class KeyboardController(
             return
         }
         val text = (if (old.startsWith(" ")) " " else "") + word
-        edits++
+        edited()
+        unpairGlided()
         target.batch {
             target.deleteBefore(old.length)
             advance(-old.length)
             write(text)
         }
         glided = text
+        learnGlided(word)
         // The words in the decoder's order, the one in now in the middle (review)
         glideOffer = offer(word, glideWords.ifEmpty { listOfNotNull(offer.middle, offer.left, offer.right).map { it.word } })
         updateCapitals()
@@ -1479,11 +1524,12 @@ class KeyboardController(
             setQuery(query.dropLast(TextRules.lastGraphemeLength(query).coerceAtLeast(if (query.isEmpty()) 0 else 1)))
             return
         }
-        edits++
+        edited()
         // Right after a glide: its word goes whole, with the space put before it (SPEC §8.4)
         glided?.let { word ->
             glided = null
             if (composing.isEmpty() && !hasSelection && target.before(word.length)?.toString() == word) {
+                unpairGlided()
                 target.deleteBefore(word.length)
                 advance(-word.length)
                 lastSpace = null
@@ -1592,7 +1638,7 @@ class KeyboardController(
                 return
             }
         }
-        edits++
+        edited()
         glided = null
         if (undo?.let { slot.kind == Suggestion.Kind.TYPED && slot.word == it.original } == true) {
             revert()
@@ -1786,7 +1832,7 @@ class KeyboardController(
     private fun updatePredictions() {
         val pairs = userPairs
         // Shown where the strip shows suggestions and Next-word suggestions is on; the user's pairs where they're used (stay used with learning off), the dictionary's anywhere (nothing personal; owner, 7 Dec 2026)
-        val after = if (settings.showsSuggestions && settings.nextWord && composing.isEmpty() && !hasSelection && offersSuggestions) lastWordOf(target.before(WORD_CONTEXT)?.toString()) else null
+        val after = if (showsSuggestions && settings.nextWord && composing.isEmpty() && !hasSelection && offersSuggestions) lastWordOf(target.before(WORD_CONTEXT)?.toString()) else null
         if (after == null) {
             clearPredictions()
             return
@@ -1980,7 +2026,7 @@ class KeyboardController(
 
     /** The action key (SPEC §3.7): the field's action, or a new line. */
     private fun action() {
-        edits++
+        edited()
         glided = null
         // Searching: the first result typed, as Enter in a search (owner, 7 Dec 2026); nothing without one
         if (emojiQuery != null) {

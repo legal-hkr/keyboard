@@ -153,6 +153,8 @@
     <string name="title_settings_group_suggestions">Podpowiedzi</string>
     <string name="title_autocorrect">Autokorekta</string>
     <string name="title_show_suggestions">Pokazuj podpowiedzi</string>
+    <string name="title_glide">Pisanie gestami</string>
+    <string name="title_glide_trail">Pokazuj ślad gestu</string>
     <string name="title_next_word">Podpowiedzi następnego słowa</string>
     <string name="title_learn_words">Ucz się nowych słów</string>
     <string name="desc_typing">Autokorekta: %1$s, podpowiedzi: %2$s</string>

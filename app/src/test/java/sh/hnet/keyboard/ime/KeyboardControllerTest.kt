@@ -1970,9 +1970,11 @@ class KeyboardControllerTest {
         assertEquals(1, waiting.size)
         while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
         assertEquals("She lets", field.text.toString())
-        // An edit meanwhile drops a glide waiting, not one made after it (review)
+        // An edit meanwhile drops a glide waiting, not one made after it (review); its guess goes with it
         glideOver("go")
+        assertEquals(Suggestion.Kind.GLIDE, controller.glideStrip?.middle?.kind)
         type("x")
+        assertEquals(null, controller.glideStrip?.middle?.takeIf { it.kind == Suggestion.Kind.GLIDE })
         glideOver("go")
         while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
         assertEquals("She lets x go", field.text.toString())
@@ -2013,6 +2015,8 @@ class KeyboardControllerTest {
         val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(source), java.util.Locale.US, words, pairs, sh.hnet.keyboard.glide.GlideKeys.of(Fixtures.layout("qwerty_us")))
         controller.suggesterFor = { suggester }
         controller.update(controller.settings.copy(autoCapitals = false))
+        controller.userWords = words
+        controller.userPairs = pairs
         start(InputType.TYPE_CLASS_TEXT)
         type("she ")
         var guess: Suggestions? = null
@@ -2034,6 +2038,14 @@ class KeyboardControllerTest {
         tap(box(KeyKind.DELETE))
         assertEquals("she ", field.text.toString())
         assertEquals(null, controller.glideStrip)
+        // Learned from (4c-2): the pair counted with the word in, taken back with the swap and the Delete
+        glideOver("lets")
+        assertEquals(1, pairs.count("she", "lets", listOf(controller.keyboard.tag)))
+        controller.pick(controller.glideStrip!!.left!!)
+        assertEquals(0, pairs.count("she", "lets", listOf(controller.keyboard.tag)))
+        assertEquals(1, pairs.count("she", other.word, listOf(controller.keyboard.tag)))
+        tap(box(KeyKind.DELETE))
+        assertEquals(0, pairs.count("she", other.word, listOf(controller.keyboard.tag)))
     }
 
     private fun popupComma() {

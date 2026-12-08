@@ -117,6 +117,15 @@ fun TypingScreen(onBack: () -> Unit) {
                 SettingsSwitchRow(shapes, R.drawable.ic_dictionary, stringResource(R.string.title_learn_words), settings.learn, { on -> update { it.copy(learn = on) } })
             }
         }
+        // Owner, 8 Dec 2026: a group of its own between Suggestions and Keys
+        SettingsGroup(stringResource(R.string.title_glide)) {
+            row { shapes ->
+                SettingsSwitchRow(shapes, R.drawable.ic_swipe, stringResource(R.string.title_glide), settings.glide, { on -> update { it.copy(glide = on) } })
+            }
+            row { shapes ->
+                SettingsSwitchRow(shapes, R.drawable.ic_gesture, stringResource(R.string.title_glide_trail), settings.glideTrail, { on -> update { it.copy(glideTrail = on) } }, enabled = settings.glide)
+            }
+        }
         SettingsGroup(stringResource(R.string.title_settings_group_keys)) {
             row { shapes ->
                 SettingsSwitchRow(shapes, R.drawable.ic_visibility, stringResource(R.string.title_key_preview), settings.keyPreview, { on -> update { it.copy(keyPreview = on) } })

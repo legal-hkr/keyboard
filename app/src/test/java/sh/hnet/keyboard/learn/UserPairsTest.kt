@@ -31,4 +31,16 @@ class UserPairsTest {
         val copy = UserPairs().apply { replace(pairs.all()) }
         assertEquals(pairs.all().toSet(), copy.all().toSet())
     }
+
+    @Test
+    fun `a count taken back may restore the pair's time before it (review)`() {
+        val pairs = UserPairs()
+        pairs.record("she", "lets", "en", 10)
+        pairs.record("she", "lets", "en", 20)
+        val before = pairs.lastUsed("she", "lets", "en")
+        pairs.record("she", "lets", "en", 30)
+        pairs.unrecord("she", "lets", "en", before)
+        assertEquals(20L, pairs.lastUsed("she", "lets", "en"))
+        assertEquals(2, pairs.count("she", "lets", listOf("en")))
+    }
 }

@@ -212,7 +212,7 @@ fun KeySurface(controller: KeyboardController, measures: Measures, height: Dp, i
             }
         }
         controller.sideColumn?.let { SideButtons(controller, it, Modifier.dimmed(dim)) }
-        GlideTrail(controller)
+        if (controller.settings.glideTrail) GlideTrail(controller)
         Overlays(controller, measures, geometry.width)
     }
     Ticker(controller)

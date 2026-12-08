@@ -77,6 +77,8 @@ class Preferences(context: Context) {
     private val autocorrectKey = booleanPreferencesKey("autocorrect")
     private val suggestionsKey = booleanPreferencesKey("suggestions")
     private val nextWordKey = booleanPreferencesKey("next_word")
+    private val glideKey = booleanPreferencesKey("glide")
+    private val glideTrailKey = booleanPreferencesKey("glide_trail")
     private val learnKey = booleanPreferencesKey("learn")
     private val numberRowKey = booleanPreferencesKey("number_row")
     private val hintsKey = booleanPreferencesKey("long_press_hints")
@@ -118,6 +120,8 @@ class Preferences(context: Context) {
         prefs.keep(autocorrectKey, next.autocorrect, defaults.autocorrect)
         prefs.keep(suggestionsKey, next.suggestions, defaults.suggestions)
         prefs.keep(nextWordKey, next.nextWord, defaults.nextWord)
+        prefs.keep(glideKey, next.glide, defaults.glide)
+        prefs.keep(glideTrailKey, next.glideTrail, defaults.glideTrail)
         prefs.keep(learnKey, next.learn, defaults.learn)
         prefs.keep(numberRowKey, next.numberRow, defaults.numberRow)
         prefs.keep(hintsKey, next.hints, defaults.hints)
@@ -169,6 +173,8 @@ class Preferences(context: Context) {
             autocorrect = prefs[autocorrectKey] ?: defaults.autocorrect,
             suggestions = prefs[suggestionsKey] ?: defaults.suggestions,
             nextWord = prefs[nextWordKey] ?: defaults.nextWord,
+            glide = prefs[glideKey] ?: defaults.glide,
+            glideTrail = prefs[glideTrailKey] ?: defaults.glideTrail,
             learn = prefs[learnKey] ?: defaults.learn,
             numberRow = prefs[numberRowKey] ?: defaults.numberRow,
             hints = prefs[hintsKey] ?: defaults.hints,

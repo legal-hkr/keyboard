@@ -159,6 +159,8 @@
     <string name="title_settings_group_suggestions">Suggestions</string>
     <string name="title_autocorrect">Autocorrect</string>
     <string name="title_show_suggestions">Show suggestions</string>
+    <string name="title_glide">Glide typing</string>
+    <string name="title_glide_trail">Show glide trail</string>
     <string name="title_next_word">Next-word suggestions</string>
     <string name="title_learn_words">Learn new words</string>
     <string name="desc_typing">Autocorrect: %1$s, suggestions: %2$s</string>

@@ -39,14 +39,18 @@ class UserPairs {
         trim()
     }
 
-    /** One count of [first] followed by [second] taken back (the second word replaced where it stood, so it wasn't a pair after all). */
+    /** One count of [first] followed by [second] taken back (the second word replaced where it stood, so it wasn't a pair after all); [lastUsed] its time before that count, where known (review: a rejected glide still raised the pair by recency). */
     @Synchronized
-    fun unrecord(first: String, second: String, language: String) {
+    fun unrecord(first: String, second: String, language: String, lastUsed: Long? = null) {
         val key = key(first, second, language)
         val known = pairs[key] ?: return
-        if (known.count <= 1) drop(key) else pairs[key] = known.copy(count = known.count - 1)
+        if (known.count <= 1) drop(key) else pairs[key] = known.copy(count = known.count - 1, lastUsed = lastUsed ?: known.lastUsed)
         changes++
     }
+
+    /** When [first] followed by [second] was last typed in [language]; null where it never was. */
+    @Synchronized
+    fun lastUsed(first: String, second: String, language: String): Long? = pairs[key(first, second, language)]?.lastUsed
 
     /** The words predicted after [first] in [languages] (typed [USES_TO_PREDICT] times or more), the most frequent first, then the most recent; at most [limit]. */
     @Synchronized

@@ -18,6 +18,8 @@ class BackupTest {
         autocorrect = false,
         suggestions = false,
         nextWord = false,
+        glide = false,
+        glideTrail = false,
         learn = false,
         rememberPerApp = false,
         // Every value other than its default, so the round trip checks each
