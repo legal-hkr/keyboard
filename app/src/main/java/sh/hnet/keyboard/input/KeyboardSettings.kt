@@ -75,7 +75,10 @@ data class KeyboardSettings(
     val split: Boolean = true,
     /** The user's languages in their order (SPEC §3.11), and Emoji (owner, 7 Dec 2026): Polski, English and Emoji by default. */
     val languages: List<LanguageChoice> = listOf(LanguageChoice("pl"), LanguageChoice("en"), LanguageChoice(LayoutStore.EMOJI)),
-)
+) {
+    /** The strip's suggestions shown: Show suggestions, always while Glide typing is on (owner, 8 Dec 2026: a glide's guess and alternatives are its only way to another word). */
+    val showsSuggestions: Boolean get() = suggestions || glide
+}
 
 /** The long-press delay's range and step (SPEC §3.4). */
 const val LONG_PRESS_DEFAULT = 300L

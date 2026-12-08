@@ -237,6 +237,20 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
                 mainThread.post { deliver(words) }
             }
         }
+        // A glide's live guess on the same thread with a count of its own: a newer guess overtakes it, never the typing's suggestions (review)
+        controller.scheduleGuess = { compute, deliver ->
+            val guess = guesses.incrementAndGet()
+            suggestThread.execute {
+                if (guess != guesses.get()) return@execute
+                val result = try {
+                    compute()
+                } catch (e: RuntimeException) {
+                    Log.e(TAG, "Glide guess failed: ${e.javaClass.simpleName}")
+                    null
+                }
+                mainThread.post { deliver(result) }
+            }
+        }
         // Suggestions off the main thread, one request at a time; one overtaken by a newer one isn't computed (SPEC §6.2)
         controller.schedule = { compute, deliver ->
             val request = requests.incrementAndGet()
@@ -586,6 +600,9 @@ class KeyboardService : InputMethodService(), LifecycleOwner, SavedStateRegistry
     private val suggestThread = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
     private val requests = AtomicLong()
+    
+    /** The glide guesses asked: one overtaken by a newer guess isn't computed (the suggestions' requests have their own count). */
+    private val guesses = AtomicLong()
 
     /** Each keyboard's suggester, made on first use (its dictionaries mapped, its layout's neighbors worked out); null where no dictionary ships. */
     private val suggesters = HashMap<List<String?>, Suggester?>()

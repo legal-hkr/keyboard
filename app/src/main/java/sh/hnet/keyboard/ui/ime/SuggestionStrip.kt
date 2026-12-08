@@ -74,7 +74,8 @@ import sh.hnet.keyboard.ui.components.TooltipIconButton
  */
 @Composable
 fun SuggestionStrip(controller: KeyboardController, height: Dp, dim: State<Float>) {
-    val suggestions = controller.suggestions
+    // While gliding its guess, after a glide its word and alternatives (SPEC §8.3–§8.4), in place of the typing's
+    val suggestions = controller.glideStrip ?: controller.suggestions
     val undo = controller.undo
     val predicted = controller.predictions
     // No word being typed: the offer to undo a correction on the left, the predictions after the last word (2d-2) in the rest
@@ -205,7 +206,7 @@ private fun Slot(slot: Suggestion?, undo: Boolean, onPick: (Suggestion) -> Unit,
             .then(if (undo) Modifier.semantics { contentDescription = undoLabel } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
-        if (slot.kind == Suggestion.Kind.CORRECTION) {
+        if (slot.kind == Suggestion.Kind.CORRECTION || slot.kind == Suggestion.Kind.GLIDE) {
             // The keys' color: white on the light ground, surfaceBright on the dark one (owner, 6 Dec 2026)
             Surface(shape = CircleShape, color = if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceBright else MaterialTheme.colorScheme.surfaceContainerLowest, modifier = Modifier.height(PILL_HEIGHT)) {
                 Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {

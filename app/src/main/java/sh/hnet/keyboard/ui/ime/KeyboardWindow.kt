@@ -114,7 +114,8 @@ fun KeyboardWindow(controller: KeyboardController, unlocked: Boolean, keysShown:
             // A field with suggestions: their strip throughout (empty between words), unless the tools button asked for the tools (owner, 6 Dec 2026)
             val suggesting = controller.offersSuggestions
             // The password manager's offers come first while the field is empty (SPEC §6.8, owner 6 Dec 2026); the tools button shows the tools instead
-            val offers = controller.autofillShown && autofill.isNotEmpty()
+            // A glide's guess and offer over the password manager's chips (review: the first word of a field was hidden behind them)
+            val offers = controller.autofillShown && autofill.isNotEmpty() && controller.glideStrip == null
             // The clipboard's panel shows the tools with its tool checked (SPEC §13.1), over the suggestions too
             val clipboard = controller.panel == PanelKind.CLIPBOARD
             // The emoji search's query and results (SPEC §12.3), else over the emoji panel its search pill (§12.1)

@@ -316,7 +316,7 @@ class KeyboardController(
     }
 
     /** The field takes suggestions: the strip is the suggestions' (its tools behind the tools button, even with nothing to suggest: no switching after every word; owner, 6 Dec 2026), a language without a dictionary too (its learned words; owner, 6 Dec 2026, SPEC §3.12's tools row not used), else the tools row. */
-    val offersSuggestions: Boolean get() = composesWords && settings.suggestions
+    val offersSuggestions: Boolean get() = composesWords && settings.showsSuggestions
 
     /** The word being typed is composed (underlined) and ended with its correction and learning where they're on: the field takes suggestions and the keyboard has a suggester (every language: one without a dictionary has its learned words), whether or not the strip shows them (Show suggestions off keeps autocorrect; SPEC §16.2). */
     private val composesWords: Boolean get() = this.field.composes && suggesterFor(keyboard) != null
@@ -326,6 +326,9 @@ class KeyboardController(
 
     /** Runs a suggestion request and hands its result back on this controller's thread: the keyboard computes off the main thread, the tests at once. */
     var schedule: (compute: () -> Suggestions, deliver: (Suggestions) -> Unit) -> Unit = { compute, deliver -> deliver(compute()) }
+
+    /** A glide's live guess off the main thread (the service's: a newer guess overtakes it, nothing else; null where it failed). */
+    var scheduleGuess: (compute: () -> String?, deliver: (String?) -> Unit) -> Unit = { compute, deliver -> deliver(compute()) }
 
     /** A glide's decoding off the main thread (the service's; a glide is never overtaken by a suggestions' request). */
     var scheduleGlide: (compute: () -> List<String>, deliver: (List<String>) -> Unit) -> Unit = { compute, deliver -> deliver(compute()) }
@@ -359,6 +362,39 @@ class KeyboardController(
 
     /** The word the last glide put in (and the space before it), while it's right before the cursor: Delete takes it whole (SPEC §8.4). */
     private var glided: String? = null
+        set(value) {
+            field = value
+            // The alternatives go with the chance to swap the word
+            if (value == null) glideOffer = null
+        }
+
+    /** After a glide, while its word can be swapped: [alternative, the word put in, alternative] (SPEC §8.4). */
+    private var glideOffer: Suggestions? by mutableStateOf(null)
+
+    /** The glide's words as the decoder ranked them, cased: the offer's order whichever is in (review). */
+    private var glideWords: List<String> = emptyList()
+
+    /** The glide on now as it began: the keys under it and their unit, the word before and the sentence's words (read once: the app is asked nothing while the finger moves; review). */
+    private class GlideFrame(val keys: GlideKeys, val unit: Float, val context: String?, val previous: List<String>)
+
+    private var glideFrame: GlideFrame? = null
+
+    /** While gliding, the best guess for the path so far (SPEC §8.3), cased as the word will be. */
+    private var glideGuess: String? by mutableStateOf(null)
+
+    /** What the strip shows for glides in place of the typing's suggestions: the guess in the middle while gliding, the word and its alternatives after. */
+    val glideStrip: Suggestions?
+        get() = glideGuess?.let { Suggestions("", null, Suggestion(it, Suggestion.Kind.GLIDE), null) } ?: glideOffer
+
+    /** The glide on now's path in the keys area's pixels, for the live guess. */
+    private val glidePath = ArrayList<Pair<Float, Float>>()
+
+    /** Counts the glides begun: a live guess for an earlier one is dropped. */
+    private var glideSerial = 0L
+
+    /** When the last live guess was asked (the touches' clock), and whether its answer is still out. */
+    private var liveAskedAt = Long.MIN_VALUE / 2
+    private var liveOut = false
 
     /** Moves at every edit and field change: a glide decoded meanwhile is dropped (review: it went in after a letter typed since, or into another field). */
     private var edits = 0L
@@ -439,6 +475,7 @@ class KeyboardController(
     fun start(field: Field, selectionStart: Int, selectionEnd: Int, restarting: Boolean = false) {
         edits++
         glided = null
+        glideGuess = null
         // A field (re)started: whatever was composing is its app's now, and no report is one of the last field's edits
         expected.clear()
         pendingUse = null
@@ -566,7 +603,7 @@ class KeyboardController(
         build()
         updateCapitals()
         // A Typing setting changed: the word's suggestions and correction, or the predictions, again (review)
-        if (before.autocorrect != settings.autocorrect || before.suggestions != settings.suggestions || before.nextWord != settings.nextWord || before.learn != settings.learn) {
+        if (before.autocorrect != settings.autocorrect || before.showsSuggestions != settings.showsSuggestions || before.nextWord != settings.nextWord || before.learn != settings.learn) {
             if (composing.isNotEmpty()) requestSuggestions() else updatePredictions()
         }
     }
@@ -799,15 +836,33 @@ class KeyboardController(
                 val count = effect.points.size
                 glideFromShift = effect.fromShift
                 glideBeganAt = glidesPut
+                glideSerial++
+                glidePath.clear()
+                glidePath += effect.points
+                liveOut = false
+                toolsShown = false
+                // The last glide's guess isn't this one's (review)
+                glideGuess = null
+                glideFrame = frame()
                 glideTrail = effect.points.mapIndexed { i, (x, y) -> TrailPoint(x, y, effect.time - (count - 1 - i) * GLIDE_START_STEP_MS) }
             }
-            is TouchEffect.GlideMoved -> glideTrail = (glideTrail + TrailPoint(effect.x, effect.y, effect.time)).dropWhile { effect.time - it.time > TRAIL_MS }
+            is TouchEffect.GlideMoved -> {
+                glideTrail = (glideTrail + TrailPoint(effect.x, effect.y, effect.time)).dropWhile { effect.time - it.time > TRAIL_MS }
+                glidePath += effect.x to effect.y
+                askGuess()
+            }
             is TouchEffect.GlideEnded -> {
                 glideTrail = emptyList()
+                // The guess stays until the word is in; one still out is for a path that's done
+                glideSerial++
                 pendingGlide(effect.points)?.let { glideQueue.addLast(it) }
                 nextGlide()
             }
-            TouchEffect.GlideCanceled -> glideTrail = emptyList()
+            TouchEffect.GlideCanceled -> {
+                glideTrail = emptyList()
+                glideGuess = null
+                glideSerial++
+            }
         }
     }
 
@@ -1190,6 +1245,9 @@ class KeyboardController(
         if (emojiQuery != null && box.key.kind == KeyKind.ACTION) return
         // The action key's new line in a multi-line field that wants Send (SPEC §3.7)
         if (box.key.kind == KeyKind.ACTION) {
+            // A glide's word and offer end with the line (review)
+            edits++
+            glided = null
             lastSpace = null
             undo = null
             autoSpace = false
@@ -1273,11 +1331,51 @@ class KeyboardController(
         updatePredictions()
     }
 
-    /** A glide just ended as it waits: its points in the keys' units, the keys as they are now (null: no letters' keys placed). */
-    private fun pendingGlide(points: List<Pair<Float, Float>>): PendingGlide? {
+    /**
+     * The best guess for the glide so far (SPEC §8.3): asked at most every 50 ms and only while the last answer is in (decoding keeps up), shown only where it comes within 150 ms of the asking; one ask at a time with the suggestions' (a newer request overtakes it).
+     */
+    private fun askGuess() {
+        val now = clock()
+        if (now - liveAskedAt < GUESS_EVERY_MS || (liveOut && now - liveAskedAt < GUESS_STALE_MS)) return
+        val suggester = suggesterFor(keyboard) ?: return
+        val options = suggestOptions() ?: return
+        val frame = glideFrame ?: return
+        val glide = pendingGlide(glidePath) ?: return
+        val serial = glideSerial
+        liveAskedAt = now
+        liveOut = true
+        scheduleGuess({ suggester.glide(glide.points, frame.context, options, frame.previous, limit = 1, keys = frame.keys, freeStart = glide.fromShift).firstOrNull() }) { word ->
+            if (serial != glideSerial) return@scheduleGuess
+            liveOut = false
+            if (clock() - now > GUESS_STALE_MS) return@scheduleGuess
+            // Cased as the word will go in (review: another glide's word in since may take the capital)
+            word?.let { glideGuess = cased(it, capitalsOf(glide)) }
+        }
+    }
+
+    /** The glide's keys as placed now (null: no letters' keys), the word before and the sentence's words as the field has them. */
+    private fun frame(): GlideFrame? {
         val boxes = geometry?.keys ?: return null
         val unit = boxes.filter { it.key.kind == KeyKind.CHAR }.minOfOrNull { it.touch.width }?.takeIf { it > 0f } ?: return null
-        return PendingGlide(points.map { (x, y) -> GlidePoint(x / unit, y / unit) }, GlideKeys.of(boxes, unit), glideFromShift, glideCapitals, glideBeganAt, edits)
+        // The word before: the field's, as the typing's suggestions read it (the word being typed is finished first); none where the app gives no text (review: "null")
+        return GlideFrame(GlideKeys.of(boxes, unit), unit, textBefore(composing)?.let { lastWordOf(it + composing + " ") }, previousWords(" "))
+    }
+
+    /** A glide's capitals: as it began, but where another glide's word went in since, a capital from the sentence's start as Shift has it now (Shift and Caps lock as they were). */
+    private fun capitalsOf(pending: PendingGlide): ShiftMode =
+        if (pending.put != glidesPut && pending.capitals == ShiftMode.ONCE && !pending.fromShift) (if (shift.upper) ShiftMode.ONCE else ShiftMode.OFF) else pending.capitals
+
+    /** A glide's word with the capitals it began with: Caps lock all, a first capital where the word has none of its own inside ("iPhone", not "IPhone"; review). */
+    private fun cased(word: String, capitals: ShiftMode): String = when (capitals) {
+        ShiftMode.LOCKED -> word.uppercase(keyboard.locale)
+        ShiftMode.ONCE -> if (word.drop(1).any { it.isUpperCase() }) word else word.replaceFirstChar { it.titlecase(keyboard.locale) }
+        ShiftMode.OFF -> word
+    }
+
+    /** A glide just ended as it waits: its points in the keys' units, the keys as they are now (null: no letters' keys placed). */
+    private fun pendingGlide(points: List<Pair<Float, Float>>): PendingGlide? {
+        val frame = glideFrame ?: return null
+        return PendingGlide(points.map { (x, y) -> GlidePoint(x / frame.unit, y / frame.unit) }, frame.keys, glideFromShift, glideCapitals, glideBeganAt, edits)
     }
 
     /** The next glide waiting decoded, unless one is being decoded; one that ended before an edit is dropped (only it: those after the edit stay; review). */
@@ -1295,32 +1393,29 @@ class KeyboardController(
         // The word before: the field's, as the typing's suggestions read it (the word being typed is finished first); none where the app gives no text (review: "null")
         val context = textBefore(composing)?.let { lastWordOf(it + composing + " ") }
         val previous = previousWords(" ")
-        // Another glide's word put in since this one began: the capital as Shift has it now (Shift and Caps lock as they were)
-        val capitals = if (pending.put != glidesPut && pending.capitals == ShiftMode.ONCE && !pending.fromShift) (if (shift.upper) ShiftMode.ONCE else ShiftMode.OFF) else pending.capitals
+        val capitals = capitalsOf(pending)
         val at = pending.at
         decoding = true
         scheduleGlide({ suggester.glide(pending.points, context, options, previous, keys = pending.keys, freeStart = pending.fromShift) }) { words ->
             decoding = false
+            // The guess was this glide's unless another is on now or waits (review)
+            if (!machine.gliding && glideQueue.isEmpty()) glideGuess = null
             // Nothing happened since: the same field, still composing words, no edit
-            if (at == edits && this.field.composes && emojiQuery == null) words.firstOrNull()?.let { putGlided(it, capitals) }
+            if (at == edits && this.field.composes && emojiQuery == null && words.isNotEmpty()) putGlided(words, capitals)
             nextGlide()
         }
     }
 
-    /** The glide's word put in where the cursor is (SPEC §8.4): the word being typed finished as typed, a space before it after a letter or a digit, the capitals the glide began with. */
-    private fun putGlided(word: String, capitals: ShiftMode) {
+    /** The glide's best word ([words]' first) put in where the cursor is (SPEC §8.4): the word being typed finished as typed, a space before it where [spaceBeforeGlide] says, the capitals the glide began with; the others offered in the strip beside it. */
+    private fun putGlided(words: List<String>, capitals: ShiftMode) {
         undo = null
         autoSpace = false
         lastSpace = null
         toolsShown = false
         freshCopy = null
         clearPredictions()
-        val cased = when (capitals) {
-            ShiftMode.LOCKED -> word.uppercase(keyboard.locale)
-            // A word with capitals of its own inside keeps them ("iPhone", not "IPhone"; review)
-            ShiftMode.ONCE -> if (word.drop(1).any { it.isUpperCase() }) word else word.replaceFirstChar { it.titlecase(keyboard.locale) }
-            ShiftMode.OFF -> word
-        }
+        val offered = words.map { cased(it, capitals) }.distinct()
+        val cased = offered.first()
         var text = cased
         target.batch {
             // The word being typed ended as typed: learned and paired as at a space (review)
@@ -1329,8 +1424,38 @@ class KeyboardController(
             write(text)
         }
         glided = text
+        glideWords = offered
+        glideOffer = offer(cased, offered)
         glidesPut++
         shift.typed()
+        updateCapitals()
+    }
+
+    /** The strip after a glide: [chosen] in the middle, the others of [words] (best first) beside it. */
+    private fun offer(chosen: String, words: List<String>): Suggestions {
+        val others = words.filter { it != chosen }
+        return Suggestions("", others.getOrNull(0)?.let { Suggestion(it, Suggestion.Kind.ALTERNATIVE) }, Suggestion(chosen, Suggestion.Kind.GLIDE), others.getOrNull(1)?.let { Suggestion(it, Suggestion.Kind.ALTERNATIVE) })
+    }
+
+    /** An alternative tapped after a glide: in place of the glided word (its space before it kept), the strip offering the others. */
+    private fun swapGlided(word: String, offer: Suggestions) {
+        val old = glided ?: return
+        if (composing.isNotEmpty() || hasSelection || target.before(old.length)?.toString() != old) {
+            // The word is no longer there: the offer goes, the strip is the typing's again (review)
+            glided = null
+            updatePredictions()
+            return
+        }
+        val text = (if (old.startsWith(" ")) " " else "") + word
+        edits++
+        target.batch {
+            target.deleteBefore(old.length)
+            advance(-old.length)
+            write(text)
+        }
+        glided = text
+        // The words in the decoder's order, the one in now in the middle (review)
+        glideOffer = offer(word, glideWords.ifEmpty { listOfNotNull(offer.middle, offer.left, offer.right).map { it.word } })
         updateCapitals()
     }
 
@@ -1459,6 +1584,14 @@ class KeyboardController(
 
     /** The strip's slot tapped (SPEC §6.2): its word in place of the one being typed, and a space; the typed word kept (left slot) isn't corrected again here; the undo offer (left slot) puts the typed word back. */
     fun pick(slot: Suggestion) {
+        // After a glide: its word stays, an alternative takes its place (SPEC §8.4)
+        if (slot.kind == Suggestion.Kind.GLIDE) return
+        glideOffer?.let { offer ->
+            if (slot.kind == Suggestion.Kind.ALTERNATIVE) {
+                swapGlided(slot.word, offer)
+                return
+            }
+        }
         edits++
         glided = null
         if (undo?.let { slot.kind == Suggestion.Kind.TYPED && slot.word == it.original } == true) {
@@ -1653,7 +1786,7 @@ class KeyboardController(
     private fun updatePredictions() {
         val pairs = userPairs
         // Shown where the strip shows suggestions and Next-word suggestions is on; the user's pairs where they're used (stay used with learning off), the dictionary's anywhere (nothing personal; owner, 7 Dec 2026)
-        val after = if (settings.suggestions && settings.nextWord && composing.isEmpty() && !hasSelection && offersSuggestions) lastWordOf(target.before(WORD_CONTEXT)?.toString()) else null
+        val after = if (settings.showsSuggestions && settings.nextWord && composing.isEmpty() && !hasSelection && offersSuggestions) lastWordOf(target.before(WORD_CONTEXT)?.toString()) else null
         if (after == null) {
             clearPredictions()
             return
@@ -2161,6 +2294,10 @@ private val SPACED_DASHES = setOf("–", "—", "−")
 
 /** Quotes, opening or closing by what's before them (« and » open in one language and close in another; review: German »Hallo«). */
 private const val QUOTES = "\"'“”‘’«»‹›"
+
+/** SPEC §8.3: the live guess asked at most every 50 ms, shown only within 150 ms of the asking. */
+private const val GUESS_EVERY_MS = 50L
+private const val GUESS_STALE_MS = 150L
 
 /** SPEC §8.2: the trail covers the last 250 ms of the path. */
 const val TRAIL_MS = 250L

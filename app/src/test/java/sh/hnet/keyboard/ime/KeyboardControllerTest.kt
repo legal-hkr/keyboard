@@ -1576,7 +1576,7 @@ class KeyboardControllerTest {
     @Test
     fun `without the strip's suggestions autocorrect goes on`() {
         suggesting()
-        controller.update(controller.settings.copy(suggestions = false))
+        controller.update(controller.settings.copy(suggestions = false, glide = false))
         assertFalse(controller.offersSuggestions)
         type("zolw")
         // Worked out off the main thread for the correction (review), not shown
@@ -1995,5 +1995,83 @@ class KeyboardControllerTest {
         glideOver("go")
         while (waiting.isNotEmpty()) waiting.removeFirst().invoke()
         assertEquals("go/go", field.text.toString())
+    }
+
+    @Test
+    fun `Show suggestions off still shows them while glide typing is on (owner, 8 Dec 2026)`() {
+        contextual()
+        controller.update(controller.settings.copy(suggestions = false))
+        assertTrue(controller.offersSuggestions)
+        controller.update(controller.settings.copy(suggestions = false, glide = false))
+        assertFalse(controller.offersSuggestions)
+    }
+
+    @Test
+    fun `the strip shows the glide's guess while gliding, then its word with alternatives a tap swaps (SPEC 8-3, 8-4)`() {
+        val dictionary = sh.hnet.keyboard.dictionary.BinaryDictionary.read(java.nio.ByteBuffer.wrap(java.io.File("src/test/resources/pairs_en.dict").readBytes()))
+        val source = sh.hnet.keyboard.suggest.Source("en", dictionary, sh.hnet.keyboard.suggest.Proximity.of(Fixtures.layout("qwerty_us")))
+        val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(source), java.util.Locale.US, words, pairs, sh.hnet.keyboard.glide.GlideKeys.of(Fixtures.layout("qwerty_us")))
+        controller.suggesterFor = { suggester }
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+        type("she ")
+        var guess: Suggestions? = null
+        glideOver("lets") { guess = controller.glideStrip }
+        // While gliding: the guess alone, in the middle
+        assertEquals(Suggestion.Kind.GLIDE, guess?.middle?.kind)
+        assertEquals(null, guess?.left)
+        assertEquals(null, guess?.right)
+        val after = controller.glideStrip!!
+        assertEquals(Suggestion("lets", Suggestion.Kind.GLIDE), after.middle)
+        val other = after.left!!
+        assertEquals(Suggestion.Kind.ALTERNATIVE, other.kind)
+        controller.pick(other)
+        assertEquals("she ${other.word}", field.text.toString())
+        // The word swapped in is the middle now, the first one beside it
+        assertEquals(other.word, controller.glideStrip?.middle?.word)
+        assertTrue(listOfNotNull(controller.glideStrip?.left, controller.glideStrip?.right).any { it.word == "lets" })
+        // Delete still takes the word whole; the offer goes with it
+        tap(box(KeyKind.DELETE))
+        assertEquals("she ", field.text.toString())
+        assertEquals(null, controller.glideStrip)
+    }
+
+    private fun popupComma() {
+        val period = box(".")
+        val id = ++pointer
+        controller.down(id, period.touch.centerX, period.touch.centerY, now)
+        now += 600
+        controller.tick(now)
+        val layout = controller.popup!!.layout
+        val (r, c) = layout.popup.rows.withIndex().firstNotNullOf { (r, row) -> row.indexOfFirst { it.text == "," }.takeIf { it >= 0 }?.let { r to it } }
+        val cell = layout.cells[r][c]
+        controller.move(id, cell.centerX, cell.centerY, now)
+        now += 20
+        controller.up(id, now)
+        now += 100
+    }
+
+    @Test
+    fun `a comma held on the period after a swapped or picked word, then a glide - its space after the comma (owner's report, 8 Dec 2026)`() {
+        val dictionary = sh.hnet.keyboard.dictionary.BinaryDictionary.read(java.nio.ByteBuffer.wrap(java.io.File("src/test/resources/pairs_en.dict").readBytes()))
+        val source = sh.hnet.keyboard.suggest.Source("en", dictionary, sh.hnet.keyboard.suggest.Proximity.of(Fixtures.layout("qwerty_us")))
+        val suggester = sh.hnet.keyboard.suggest.Suggester(listOf(source), java.util.Locale.US, words, pairs, sh.hnet.keyboard.glide.GlideKeys.of(Fixtures.layout("qwerty_us")))
+        controller.suggesterFor = { suggester }
+        controller.update(controller.settings.copy(autoCapitals = false))
+        start(InputType.TYPE_CLASS_TEXT)
+        // A glided word swapped for an alternative
+        type("she ")
+        glideOver("lets")
+        controller.pick(controller.glideStrip!!.left!!)
+        popupComma()
+        glideOver("go")
+        assertEquals("she let's, go", field.text.toString())
+        // A typed word with a suggestion picked
+        type(" sh")
+        val picked = controller.suggestions.let { listOfNotNull(it.middle, it.left, it.right) }.first { it.word != "sh" }
+        controller.pick(picked)
+        popupComma()
+        glideOver("go")
+        assertEquals("she let's, go ${picked.word}, go", field.text.toString())
     }
 }

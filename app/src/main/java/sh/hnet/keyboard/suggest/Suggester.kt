@@ -28,6 +28,9 @@ data class Suggestion(val word: String, val kind: Kind, val learned: Boolean = f
 
         /** A word predicted after the last one, from the user's pairs (no word being typed). */
         PREDICTION,
+
+        /** The word a glide put in, or while gliding the best guess (SPEC §8.3–§8.4): the pill; its alternatives are [ALTERNATIVE]s. */
+        GLIDE,
     }
 }
 
